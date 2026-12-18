@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Removes only the executable installed by install-ubuntu.sh.
+# Removes only the executable installed by install-jiangshenge.sh.
 set -euo pipefail
 
 usage() { printf 'Usage: bash uninstall-ubuntu.sh [--dry-run]\n'; }

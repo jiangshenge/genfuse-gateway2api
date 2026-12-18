@@ -20,7 +20,7 @@ MIT 许可的独立本地网关，可与 Agent2API 搭配使用。**这不是 Mu
 
 视频可透传 JSON 或 multipart/form-data；按授权上游文档填写字段。两种视频使用同一个 POST 入口，无需换地址。主上游可配置为你自己的 Agent2API 实例（只配置有权使用的上游），视频直接发送到提供兼容视频 API 的授权服务。上游地址需包含 API 的路径前缀（如 /v1）；优先 HTTPS，本地只接受回环 IP 的 HTTP。网关默认且仅允许监听回环 IP。请勿把它直接暴露到公网。
 
-## 快速安装（v0.4.0-preview.8）
+## 快速安装（v0.4.0-preview.9）
 
 在 [GitHub Releases](https://github.com/jiangshenge/genfuse-gateway2api/releases) 选择有版本号的 **Windows x64 ZIP** 或 **Ubuntu x64 TAR.GZ**。两种安装包都有同一套中文网页界面。
 
@@ -37,7 +37,7 @@ MIT 许可的独立本地网关，可与 Agent2API 搭配使用。**这不是 Mu
 下载并解压 TAR.GZ，进入解压后的目录，运行一条命令：
 
 ```bash
-bash install-ubuntu.sh --start
+bash install-jiangshenge.sh --start
 ```
 
 脚本校验随包二进制，安装到当前用户的 `~/.local/bin/genfuse-gateway`（如设置了 `XDG_BIN_HOME` 则使用其路径），然后启动网关。不用另下脚本、不用 sudo，也不会更新系统。以后用 `~/.local/bin/genfuse-gateway --web` 启动。不想安装，也可直接运行解压目录里的 `./unified-gateway --web`。
