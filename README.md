@@ -2,7 +2,7 @@
 
 # GenFuse Gateway（合流网关）
 
-MIT 许可的独立本地网关，可与 Agent2API 搭配使用。**这不是 Muse 适配器，也不是 Agent2API 的修改版**。不会读取浏览器 Cookie、复用网页登录或在上游限流/额度耗尽时换账号。网关不转换上游协议；如服务不提供同样的路径、字段和响应格式，需要单独写官方 API 适配器。没有配置的上游返回 503，不返回模拟结果。
+MIT 许可的独立本地网关，可与 Agent2API 搭配使用。**不内置 Muse 网页登录，也不是 Agent2API 的修改版**。不会读取浏览器 Cookie、复用网页登录或在上游限流/额度耗尽时换账号。网关不转换上游协议；如服务不提供同样的路径、字段和响应格式，需要单独写官方 API 适配器。没有配置的上游返回 503，不返回模拟结果。
 
 界面布局参考 [Agent2API 的公开截图](https://github.com/aimod-cc/Agent2API#-walkthrough--screenshots)，使用 GenFuse 自己的源码与品牌。
 
@@ -22,7 +22,15 @@ MIT 许可的独立本地网关，可与 Agent2API 搭配使用。**这不是 Mu
 
 视频可透传 JSON 或 multipart/form-data；按授权上游文档填写字段。两种视频使用同一个 POST 入口，无需换地址。主上游可配置为你自己的 Agent2API 实例（只配置有权使用的上游），视频直接发送到提供兼容视频 API 的授权服务。上游地址需包含 API 的路径前缀（如 /v1）；优先 HTTPS，本地只接受回环 IP 的 HTTP。网关默认且仅允许监听回环 IP。请勿把它直接暴露到公网。
 
-## 快速安装（v0.4.0-preview.9）
+## 连接本机 Muse（v0.4.0-preview.10）
+
+1. 按 [muse2api 的部署说明](https://github.com/czg86389-hub/muse2api#-极速部署)，在与 GenFuse 同一台机器上运行你有权使用的实例，让它仅监听本机回环。先在自己的 muse2api 管理页确认账号可用；不要向 GenFuse 填 Muse 网页密码或浏览器凭据。
+2. 打开 GenFuse 的「服务连接 → 本机 Muse 连接」，填写 `MUSE2API_KEY`，点「同时保存到主服务和视频服务」。两项会一起切到 `http://127.0.0.1:18610/v1`，现有局域网分享会停止。密钥不写入磁盘；重启后需重新配置。不要将密钥或管理页分享给客户端。
+3. 网页支持对话、文生图、文生视频和图生视频。先试一条短对话，确认后再测试生成。第三方客户端仍共用 GenFuse 的 `/v1` 基地址：对话走 `/chat/completions`、文生图走 `/images/generations`、两种视频走 `/videos`。外部 API 保持透传，muse2api 图生视频请发送 JSON 的 `reference_image`（如参考图的 data URL），而不是 multipart。
+
+这是自托管转发入口，不安装或启动 muse2api，不处理 Muse 网页登录，不更改上游账号或额度策略。已用模拟上游验证；未使用真实 Muse 账号生成。
+
+## 快速安装（v0.4.0-preview.10）
 
 在 [GitHub Releases](https://github.com/jiangshenge/genfuse-gateway2api/releases) 选择有版本号的 **Windows x64 ZIP** 或 **Ubuntu x64 TAR.GZ**。两种安装包都有同一套中文网页界面。
 

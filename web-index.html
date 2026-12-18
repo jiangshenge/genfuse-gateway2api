@@ -85,6 +85,15 @@
     </form>
    </div>
    <div class="panel">
+    <div class="toolbar"><h2>本机 Muse 连接</h2><span id="muse-state" class="muted" aria-live="polite"></span></div>
+    <form id="muse-connect" class="pad">
+     <p class="muted">先启动同一台机器上的 muse2api，并在它的管理页确认自己的账号可用。GenFuse 不登录 Muse，也不读取浏览器登录凭据。</p>
+     <p class="muted">固定上游：<code>http://127.0.0.1:18610/v1</code>。保存会替换当前主服务和视频服务，并停止正在运行的局域网分享。</p>
+     <label>muse2api 服务密钥（不是 Muse 密码）<input name="musekey" type="password" autocomplete="off" maxlength="2048" required></label>
+     <div class="actions"><button type="submit">同时保存到主服务和视频服务</button></div>
+    </form>
+   </div>
+   <div class="panel">
     <div class="toolbar"><h2>提供商模板</h2><span class="muted">只读取配置，不执行插件代码</span></div>
     <div class="table-wrap"><table><thead><tr><th>名称</th><th>用途</th><th>API 地址</th><th>操作</th></tr></thead><tbody id="providers"><tr><td colspan="4" class="empty">正在读取模板…</td></tr></tbody></table></div>
     <form id="provider-import" class="pad">

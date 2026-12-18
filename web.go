@@ -16,6 +16,12 @@ import (
 //go:embed web-index.html web-app.css web-app.js
 var webAssets embed.FS
 
+const museLocalBase = "http://127.0.0.1:18610/v1"
+
+func isMuseLocal(up *upstream) bool {
+	return up != nil && strings.TrimRight(up.base.String(), "/") == museLocalBase
+}
+
 func webHandler(host string, initial config) (http.Handler, error) {
 	return webHandlerWithProfiles(host, initial, "")
 }
@@ -214,7 +220,6 @@ func webHandlerWithProfiles(host string, initial config, customPath string) (htt
 			if r.Method == http.MethodPost {
 				shareConfig.Lock()
 				defer shareConfig.Unlock()
-				lan.stop()
 				var in struct{ Service, Base, Key, Provider string }
 				dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32<<10))
 				if dec.Decode(&in) != nil || dec.Decode(new(any)) != io.EOF {
@@ -224,6 +229,12 @@ func webHandlerWithProfiles(host string, initial config, customPath string) (htt
 				in.Base, in.Key = strings.TrimSpace(in.Base), strings.TrimSpace(in.Key)
 				switch in.Service {
 				case "primary", "video":
+				case "muse-local":
+					if in.Base != "" || in.Provider != "" {
+						failure(w, 400, "invalid_settings")
+						return
+					}
+					in.Base = museLocalBase
 				default:
 					failure(w, 400, "unknown_service")
 					return
@@ -244,13 +255,17 @@ func webHandlerWithProfiles(host string, initial config, customPath string) (htt
 					failure(w, 400, "gateway_cannot_use_itself")
 					return
 				}
+				lan.stop()
 				for {
 					snapshot = current.Load()
 					c := snapshot.cfg
-					if in.Service == "primary" {
+					switch in.Service {
+					case "primary":
 						c.primary = up
-					} else {
+					case "video":
 						c.video = up
+					case "muse-local":
+						c.primary, c.video = up, up
 					}
 					next := &state{c, handlerWithAliases(c, aliases)}
 					if current.CompareAndSwap(snapshot, next) {
@@ -263,7 +278,8 @@ func webHandlerWithProfiles(host string, initial config, customPath string) (htt
 				return
 			}
 			h.Set("Content-Type", "application/json")
-			_ = json.NewEncoder(w).Encode(map[string]bool{"primary": snapshot.cfg.primary != nil, "video": snapshot.cfg.video != nil})
+			_ = json.NewEncoder(w).Encode(map[string]bool{"primary": snapshot.cfg.primary != nil, "video": snapshot.cfg.video != nil,
+				"musePrimary": isMuseLocal(snapshot.cfg.primary), "museVideo": isMuseLocal(snapshot.cfg.video)})
 			return
 		}
 		target := strings.TrimPrefix(r.URL.Path, "/panel")

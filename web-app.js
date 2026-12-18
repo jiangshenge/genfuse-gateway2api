@@ -56,7 +56,13 @@ async function api(path, init = {}, kind) {
   return d;
 }
 const json = data => ({method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(data)});
+let musePrimary = false;
+let museVideo = false;
 const showConnections = cfg => {
+  musePrimary = cfg.musePrimary === true;
+  museVideo = cfg.museVideo === true;
+  by("muse-state").textContent = musePrimary && museVideo ? "两项已配置（未验证上游）" :
+    musePrimary || museVideo ? "仅一项指向本机 Muse" : "未配置";
   let count = 0;
   for (const key of ["primary","video"]) {
     const value = cfg[key] ? "已配置" : "未配置";
@@ -92,7 +98,10 @@ function showImages(data, target) {
   let shown = 0;
   for (const item of Array.isArray(data?.data) ? data.data.slice(0, 8) : []) {
     let src;
-    if (typeof item?.b64_json === "string" && /^[A-Za-z0-9+/]+={0,2}$/.test(item.b64_json)) src = "data:image/png;base64," + item.b64_json;
+    if (typeof item?.b64_json === "string" && /^[A-Za-z0-9+/]+={0,2}$/.test(item.b64_json)) {
+      const mime = item.b64_json.startsWith("/9j/") ? "jpeg" : /^UklGR.{6}XRUJQ/.test(item.b64_json) ? "webp" : "png";
+      src = "data:image/" + mime + ";base64," + item.b64_json;
+    }
     else {
       try { const u = new URL(item?.url); if (u.protocol === "https:" && !u.username && !u.password) src = u.href; } catch {}
     }
@@ -123,7 +132,7 @@ function modelOptions() {
   by("clear").hidden = mode !== "chat";
   by("ref-label").hidden = mode !== "i2v";
   by("ref-file").required = mode === "i2v";
-  by("model").placeholder = mode === "chat" ? "例如 deepseek-chat" : "填写上游支持的模型 ID";
+  by("model").placeholder = mode === "chat" ? (musePrimary ? "例如 muse-spark" : "例如 deepseek-chat") : "填写上游支持的模型 ID";
 }
 function page() {
   const hash = location.hash.slice(1);
@@ -145,7 +154,9 @@ function page() {
       modelByMode[by("mode").value] = by("model").value;
       const mode = route === "video" && ["video","i2v"].includes(by("mode").value) ? by("mode").value : route;
       by("mode").value = mode;
-      by("model").value = (route === "chat" && preferredChat) || modelByMode[mode] || "";
+      const museModel = mode === "chat" && musePrimary ? "muse-spark" : mode === "image" && musePrimary ? "muse-image" :
+        (mode === "video" || mode === "i2v") && museVideo ? "muse-video" : "";
+      by("model").value = (route === "chat" && preferredChat) || modelByMode[mode] || museModel;
       if (route === "chat") preferredChat = "";
     }
     if (preferredModel?.kind === route) {
@@ -227,6 +238,31 @@ for (const form of document.querySelectorAll("form.config")) {
     status("已断开该服务。");
   }));
 }
+by("muse-connect").addEventListener("submit", e => {
+  e.preventDefault();
+  const form = e.currentTarget;
+  void run(e.submitter || form.querySelector("button"), async () => {
+    const cfg = await api("/settings", json({service:"muse-local", key:form.elements.musekey.value}));
+    form.reset();
+    for (const service of ["primary","video"]) {
+      const serviceForm = by("config-" + service);
+      serviceForm.reset();
+      delete serviceForm.dataset.provider;
+    }
+    showConfig("");
+    history = [];
+    resetOutput("result-chat");
+    modelRows(null);
+    by("model-ids").replaceChildren();
+    by("job-id").value = "";
+    resetOutput("job-output");
+    preferredChat = "";
+    for (const mode of Object.keys(modelByMode)) delete modelByMode[mode];
+    by("model").value = "";
+    showConnections(cfg);
+    status("已保存 Muse 配置。先试一次短对话，确认上游可用。");
+  });
+});
 async function loadProviders() {
   const list = await api("/providers");
   const tbody = by("providers");
@@ -675,6 +711,12 @@ async function fetchModels(autoFill) {
 by("model-search").addEventListener("input", () => modelRows(modelCatalog));
 by("list").addEventListener("click", () => void run(by("list"), () => fetchModels(true)));
 by("refresh-models").addEventListener("click", () => void run(by("refresh-models"), () => fetchModels(false)));
+const localFileDataURL = file => new Promise((resolve, reject) => {
+  const reader = new FileReader();
+  reader.onload = () => resolve(reader.result);
+  reader.onerror = reader.onabort = () => reject(new Error("无法读取参考图。"));
+  reader.readAsDataURL(file);
+});
 const validId = id => /^[A-Za-z0-9_-]{1,128}$/.test(id);
 by("generate").addEventListener("submit", e => {
   e.preventDefault();
@@ -696,16 +738,20 @@ by("generate").addEventListener("submit", e => {
       if (by("prompt").value.trim() === prompt) by("prompt").value = "";
       status("已收到回复。");
     } else if (mode === "image") {
-      const d = await api("/v1/images/generations", json({model,prompt}));
+      const d = await api("/v1/images/generations", json(musePrimary ? {model,prompt,response_format:"b64_json"} : {model,prompt}));
       resetOutput(target); showImages(d, target); status("已收到图片结果。");
     } else {
       let init;
       if (mode === "i2v") {
         const f = by("ref-file").files[0];
         if (!f || !["image/png","image/jpeg","image/webp"].includes(f.type) || f.size > 20*1024*1024) throw new Error("请选择不超过 20 MB 的 PNG、JPEG 或 WebP。");
-        const body = new FormData();
-        body.set("model",model); body.set("prompt",prompt); body.set("input_reference",f);
-        init = {method:"POST", body};
+        if (museVideo) {
+          init = json({model,prompt,reference_image:await localFileDataURL(f)});
+        } else {
+          const body = new FormData();
+          body.set("model",model); body.set("prompt",prompt); body.set("input_reference",f);
+          init = {method:"POST", body};
+        }
       } else {
         init = json({model,prompt});
       }
