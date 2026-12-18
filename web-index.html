@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+ <meta charset="utf-8">
+ <meta name="viewport" content="width=device-width, initial-scale=1">
+ <meta name="genfuse-panel" content="__PANEL_TOKEN__">
+ <title>GenFuse · 本地工作台</title>
+ <link rel="stylesheet" href="/ui.css">
+ <script src="/ui.js" defer></script>
+</head>
+<body>
+<main>
+ <header><span class="mark">GF</span><div><p class="eyebrow">GENFUSE GATEWAY</p><h1>本地生成工作台</h1></div><span class="badge" id="local">检查服务…</span></header>
+ <p class="intro">在浏览器里对话、生成图片和视频。关闭启动窗口即停止服务。</p>
+ <details id="settings">
+  <summary>连接模型服务 <span id="connections"></span></summary>
+  <p class="muted">用你自己的官方 API Key。密钥仅保存在网关进程内，关闭后清除；请求会发送给你配置的服务。</p>
+  <div class="split">
+   <form class="config" data-service="primary">
+    <h2>对话 / 文生图</h2>
+    <label>API 地址<input name="base" type="url" placeholder="https://api.deepseek.com" required></label>
+    <label>API Key<input name="key" type="password" autocomplete="off" required></label>
+    <div class="actions"><button>连接主服务</button><button type="button" class="secondary preset">使用 DeepSeek 地址</button><button type="button" class="secondary disconnect">断开</button></div>
+   </form>
+   <form class="config" data-service="video">
+    <h2>视频</h2>
+    <label>API 地址<input name="base" type="url" placeholder="https://你的服务地址/v1" required></label>
+    <label>API Key<input name="key" type="password" autocomplete="off" required></label>
+    <div class="actions"><button>连接视频服务</button><button type="button" class="secondary disconnect">断开</button></div>
+   </form>
+  </div>
+ </details>
+ <section class="work">
+  <h2>开始生成</h2>
+  <form id="generate">
+   <label>生成类型<select id="mode"><option value="chat">对话</option><option value="image">文生图</option><option value="video">文生视频</option><option value="i2v">图生视频</option></select></label>
+   <label>模型 ID<input id="model" required placeholder="例如 deepseek-chat" list="model-ids"><datalist id="model-ids"></datalist></label>
+   <button type="button" id="list" class="secondary">读取主服务模型</button>
+   <label id="ref-label" hidden>参考图<input type="file" id="ref-file" accept="image/png,image/jpeg,image/webp"></label>
+   <label>提示词<textarea id="prompt" rows="4" required placeholder="输入你想问的问题或要生成的内容"></textarea></label>
+   <div class="actions"><button id="submit">发送</button><button type="button" class="secondary" id="clear">清空对话</button></div>
+  </form>
+  <details class="jobs"><summary>查询 / 下载视频任务</summary>
+   <form id="job"><label>任务 ID<input id="job-id" pattern="[A-Za-z0-9_-]{1,128}" required></label>
+   <div class="actions"><button>查状态</button><button class="secondary" type="button" id="download">下载视频</button></div></form>
+  </details>
+  <p class="note" id="message" role="status" aria-live="polite"></p>
+  <div id="output" aria-live="polite"></div>
+ </section>
+ <footer>仅本机访问 · 模型可用能力取决于上游 · DeepSeek 预设用于对话</footer>
+</main>
+</body>
+</html>

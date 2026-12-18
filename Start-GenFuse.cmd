@@ -6,7 +6,11 @@ if not exist "%~dp0unified-gateway.exe" (
   pause
   exit /b 2
 )
-"%~dp0unified-gateway.exe" %*
+if "%~1"=="" (
+  "%~dp0unified-gateway.exe" --web
+) else (
+  "%~dp0unified-gateway.exe" %*
+)
 set "code=%errorlevel%"
 if not "%code%"=="0" (
   echo.

@@ -1,0 +1,147 @@
+package main
+
+import (
+	"crypto/subtle"
+	"embed"
+	"encoding/json"
+	"io"
+	"net/http"
+	"strings"
+	"sync/atomic"
+)
+
+//go:embed web-index.html web-app.css web-app.js
+var webAssets embed.FS
+
+func webHandler(host string, initial config) (http.Handler, error) {
+	token, err := newGatewayKey()
+	if err != nil {
+		return nil, err
+	}
+	home, err := webAssets.ReadFile("web-index.html")
+	if err != nil {
+		return nil, err
+	}
+	css, err := webAssets.ReadFile("web-app.css")
+	if err != nil {
+		return nil, err
+	}
+	js, err := webAssets.ReadFile("web-app.js")
+	if err != nil {
+		return nil, err
+	}
+	home = []byte(strings.Replace(string(home), "__PANEL_TOKEN__", token, 1))
+	origin := "http://" + host
+	type state struct {
+		cfg config
+		api http.Handler
+	}
+	var current atomic.Pointer[state]
+	current.Store(&state{initial, handler(initial)})
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Host != host || r.URL.IsAbs() || r.URL.RawPath != "" {
+			failure(w, http.StatusForbidden, "local_address_required")
+			return
+		}
+		if strings.HasPrefix(r.URL.Path, "/v1/") || r.URL.Path == "/healthz" {
+			current.Load().api.ServeHTTP(w, r)
+			return
+		}
+		h := w.Header()
+		h.Set("Cache-Control", "no-store")
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Cross-Origin-Resource-Policy", "same-origin")
+		h.Set("Referrer-Policy", "no-referrer")
+		h.Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src data: https: blob:; media-src blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+		var asset []byte
+		switch r.URL.Path {
+		case "/":
+			asset = home
+			h.Set("Content-Type", "text/html; charset=utf-8")
+		case "/ui.css":
+			asset = css
+			h.Set("Content-Type", "text/css; charset=utf-8")
+		case "/ui.js":
+			asset = js
+			h.Set("Content-Type", "text/javascript; charset=utf-8")
+		}
+		if asset != nil {
+			if r.Method != http.MethodGet {
+				failure(w, 405, "method_not_allowed")
+				return
+			}
+			_, _ = w.Write(asset)
+			return
+		}
+		if !strings.HasPrefix(r.URL.Path, "/panel/") {
+			failure(w, 404, "unknown_route")
+			return
+		}
+		if (r.Header.Get("Origin") != "" && r.Header.Get("Origin") != origin) ||
+			(r.Header.Get("Sec-Fetch-Site") != "" && r.Header.Get("Sec-Fetch-Site") != "same-origin") ||
+			subtle.ConstantTimeCompare([]byte(r.Header.Get("X-GenFuse-Panel")), []byte(token)) != 1 {
+			failure(w, 403, "invalid_panel_session")
+			return
+		}
+		snapshot := current.Load()
+		if r.URL.Path == "/panel/settings" {
+			if r.Method == http.MethodPost {
+				var in struct{ Service, Base, Key string }
+				dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32<<10))
+				if dec.Decode(&in) != nil || dec.Decode(new(any)) != io.EOF {
+					failure(w, 400, "invalid_settings")
+					return
+				}
+				in.Base, in.Key = strings.TrimSpace(in.Base), strings.TrimSpace(in.Key)
+				switch in.Service {
+				case "primary", "video":
+				default:
+					failure(w, 400, "unknown_service")
+					return
+				}
+				up, err := readUpstream(in.Base, in.Key)
+				if err != nil {
+					failure(w, 400, err.Error())
+					return
+				}
+				if up != nil && up.base.Host == host {
+					failure(w, 400, "gateway_cannot_use_itself")
+					return
+				}
+				for {
+					snapshot = current.Load()
+					c := snapshot.cfg
+					if in.Service == "primary" {
+						c.primary = up
+					} else {
+						c.video = up
+					}
+					next := &state{c, handler(c)}
+					if current.CompareAndSwap(snapshot, next) {
+						snapshot = next
+						break
+					}
+				}
+			} else if r.Method != http.MethodGet {
+				failure(w, 405, "method_not_allowed")
+				return
+			}
+			h.Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]bool{"primary": snapshot.cfg.primary != nil, "video": snapshot.cfg.video != nil})
+			return
+		}
+		target := strings.TrimPrefix(r.URL.Path, "/panel")
+		switch target {
+		case "/v1/models", "/v1/chat/completions", "/v1/images/generations", "/v1/videos":
+		default:
+			if !videoJob.MatchString(target) {
+				failure(w, 404, "unknown_route")
+				return
+			}
+		}
+		r = r.Clone(r.Context())
+		r.URL.Path = target
+		r.Header.Set("Authorization", "Bearer "+snapshot.cfg.key)
+		snapshot.api.ServeHTTP(w, r)
+	}), nil
+}

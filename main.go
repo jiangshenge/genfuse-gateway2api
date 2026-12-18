@@ -14,7 +14,9 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"os"
+	"os/exec"
 	"regexp"
+	"runtime"
 	"strings"
 	"time"
 )
@@ -158,23 +160,28 @@ func handler(c config) http.Handler {
 	})
 }
 
+const version = "v0.2.0"
+
 func main() {
-	interactive := consoleAvailable() && (os.Getenv("GATEWAY_KEY") == "" || len(os.Args) == 2 && os.Args[1] == "--setup")
+	webMode := len(os.Args) == 2 && os.Args[1] == "--web"
+	interactive := !webMode && consoleAvailable() && (os.Getenv("GATEWAY_KEY") == "" || len(os.Args) == 2 && os.Args[1] == "--setup")
 	if len(os.Args) > 1 {
 		switch {
+		case webMode:
+		// Start the local control panel without the console wizard.
 		case len(os.Args) == 2 && os.Args[1] == "--version":
-			fmt.Println("GenFuse Gateway v0.1.1")
+			fmt.Println("GenFuse Gateway " + version)
 			return
 		case len(os.Args) == 2 && os.Args[1] == "--setup":
 			if !interactive {
 				log.Fatal("Setup requires an interactive Windows console")
 			}
 		default:
-			log.Fatal("Usage: unified-gateway [--setup | --version]")
+			log.Fatal("Usage: unified-gateway [--setup | --web | --version]")
 		}
 	}
 	input := bufio.NewReader(os.Stdin)
-	if err := run(interactive, input); err != nil {
+	if err := run(interactive, webMode, input); err != nil {
 		fmt.Fprintln(os.Stderr, "Startup error:", err)
 		if interactive {
 			fmt.Fprint(os.Stderr, "Press Enter to close this window...")
@@ -184,12 +191,12 @@ func main() {
 	}
 }
 
-func run(interactive bool, input *bufio.Reader) error {
+func run(interactive, webMode bool, input *bufio.Reader) error {
 	key := os.Getenv("GATEWAY_KEY")
 	pURL, pKey := os.Getenv("PRIMARY_BASE_URL"), os.Getenv("PRIMARY_API_KEY")
 	showKey := false
 	if interactive {
-		fmt.Println("GenFuse Gateway v0.1.1")
+		fmt.Println("GenFuse Gateway " + version)
 		fmt.Println("1. DeepSeek chat  2. Custom compatible API  3. Health check only")
 		var err error
 		pURL, pKey, err = promptPrimary(input, os.Stdout, readSecret)
@@ -202,6 +209,13 @@ func run(interactive bool, input *bufio.Reader) error {
 				return err
 			}
 			showKey = true
+		}
+	}
+	if webMode && key == "" {
+		var err error
+		key, err = newGatewayKey()
+		if err != nil {
+			return err
 		}
 	}
 	if len(key) < 24 || strings.ContainsAny(key, " \t\r\n") {
@@ -240,7 +254,23 @@ func run(interactive bool, input *bufio.Reader) error {
 		}
 		fmt.Println("Keep this window open while using the gateway. Press Ctrl+C to stop.")
 	}
-	s := &http.Server{Addr: bind, Handler: handler(config{key, primary, video}), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 2 * time.Minute, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 32 << 10}
+	var routes http.Handler = handler(config{key, primary, video})
+	if webMode {
+		host := listener.Addr().String()
+		routes, err = webHandler(host, config{key, primary, video})
+		if err != nil {
+			return err
+		}
+		address := "http://" + host + "/"
+		fmt.Printf("Open GenFuse in your browser: %s\nKeep this window open. Ctrl+C stops the gateway.\n", address)
+		if runtime.GOOS == "windows" {
+			cmd := exec.Command("rundll32.exe", "url.dll,FileProtocolHandler", address)
+			if err := cmd.Start(); err == nil {
+				go func() { _ = cmd.Wait() }()
+			}
+		}
+	}
+	s := &http.Server{Addr: bind, Handler: routes, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 2 * time.Minute, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 32 << 10}
 	log.Printf("local gateway listening on %s", bind)
 	return s.Serve(listener)
 }

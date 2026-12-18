@@ -1,0 +1,103 @@
+package main
+
+import (
+	"encoding/json"
+	"io"
+	"mime/multipart"
+	"net/http"
+	"net/http/httptest"
+	"regexp"
+	"strings"
+	"testing"
+)
+
+func TestLocalWebWorkflow(t *testing.T) {
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Header.Get("Authorization") != "Bearer test-upstream" || r.Header.Get("X-GenFuse-Panel") != "" {
+			t.Error("upstream authentication headers not isolated")
+		}
+		switch r.URL.Path {
+		case "/v1/models":
+			io.WriteString(w, `{"data":[{"id":"example"}]}`)
+		case "/v1/chat/completions":
+			io.WriteString(w, `{"choices":[{"message":{"content":"reply"}}]}`)
+		case "/v1/images/generations":
+			io.WriteString(w, `{"data":[{"url":"https://example.test/image.png"}]}`)
+		case "/v1/videos":
+			if strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data") {
+				f, _, err := r.FormFile("input_reference")
+				if err != nil {
+					t.Error(err)
+				} else {
+					f.Close()
+				}
+			}
+			io.WriteString(w, `{"id":"video_1"}`)
+		case "/v1/videos/video_1":
+			io.WriteString(w, `{"status":"completed"}`)
+		case "/v1/videos/video_1/content":
+			w.Header().Set("Content-Type", "video/mp4")
+			io.WriteString(w, "sample bytes")
+		default:
+			t.Errorf("unexpected upstream path %s", r.URL.Path)
+			w.WriteHeader(404)
+		}
+	}))
+	defer up.Close()
+	const host = "127.0.0.1:8787"
+	const key = "internal_test_gateway_key_123"
+	h, err := webHandler(host, config{key: key})
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := func(method, path, auth, body, ct string) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.Host = host
+		if auth != "" {
+			req.Header.Set("X-GenFuse-Panel", auth)
+			req.Header.Set("Origin", "http://"+host)
+		}
+		if ct != "" {
+			req.Header.Set("Content-Type", ct)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		return w
+	}
+	page := request("GET", "/", "", "", "")
+	token := regexp.MustCompile(`name="genfuse-panel" content="([a-f0-9]{64})"`).FindStringSubmatch(page.Body.String())
+	if page.Code != 200 || len(token) != 2 || strings.Contains(page.Body.String(), key) || page.Header().Get("Content-Security-Policy") == "" {
+		t.Fatalf("invalid home page: %d", page.Code)
+	}
+	if request("GET", "/panel/settings", "", "", "").Code != 403 || request("GET", "/v1/models", "", "", "").Code != 401 {
+		t.Fatal("expected authentication for API and settings")
+	}
+	for _, service := range []string{"primary", "video"} {
+		data, _ := json.Marshal(map[string]string{"service": service, "base": up.URL + "/v1", "key": "test-upstream"})
+		w := request("POST", "/panel/settings", token[1], string(data), "application/json")
+		if w.Code != 200 || strings.Contains(w.Body.String(), "test-upstream") {
+			t.Fatalf("configuration failed or disclosed key: %d %s", w.Code, w.Body.String())
+		}
+	}
+	var parts strings.Builder
+	m := multipart.NewWriter(&parts)
+	f, _ := m.CreateFormFile("input_reference", "ref.png")
+	io.WriteString(f, "sample")
+	m.Close()
+	for _, tc := range []struct{ method, path, body, ct, want string }{
+		{"GET", "/panel/v1/models", "", "", "example"},
+		{"POST", "/panel/v1/chat/completions", `{"model":"example"}`, "application/json", "reply"},
+		{"POST", "/panel/v1/images/generations", `{"model":"example"}`, "application/json", "image.png"},
+		{"POST", "/panel/v1/videos", `{"model":"example"}`, "application/json", "video_1"},
+		{"POST", "/panel/v1/videos", parts.String(), m.FormDataContentType(), "video_1"},
+		{"GET", "/panel/v1/videos/video_1", "", "", "completed"},
+		{"GET", "/panel/v1/videos/video_1/content", "", "", "sample bytes"},
+	} {
+		r := request(tc.method, tc.path, token[1], tc.body, tc.ct)
+		if r.Code != 200 || !strings.Contains(r.Body.String(), tc.want) {
+			t.Errorf("%s: got %d %s", tc.path, r.Code, r.Body.String())
+		}
+	}
+}
