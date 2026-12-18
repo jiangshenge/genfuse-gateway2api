@@ -14,6 +14,11 @@ const codes = {
   "missing or invalid upstream key": "请填写有效的 API Key。",
   "invalid upstream base URL": "API 地址格式不正确。",
   "upstream requires HTTPS or loopback HTTP": "API 地址需要用 HTTPS；只允许本机回环地址使用 HTTP。",
+  invalid_provider_template: "模板格式不正确，或包含不支持的字段。",
+  invalid_provider_endpoint: "模板必须使用 HTTPS API 地址（默认端口或 443）。",
+  provider_already_exists: "已存在相同 ID 的模板。",
+  provider_catalog_full: "模板数量已达上限。",
+  provider_configuration_mismatch: "模板与配置不匹配，请重新选择。",
   gateway_cannot_use_itself: "不能把网关自己的地址填成上游。"
 };
 async function api(path, init = {}, kind) {
@@ -161,16 +166,19 @@ for (const b of document.querySelectorAll(".close-config")) b.addEventListener("
 by("mode").addEventListener("change", () => { modelOptions(); });
 by("clear").addEventListener("click", () => { history = []; resetOutput(); status("对话已清空。"); });
 for (const form of document.querySelectorAll("form.config")) {
+  form.elements.base.addEventListener("input", () => { delete form.dataset.provider; });
   const preset = form.querySelector(".preset");
   if (preset) preset.addEventListener("click", () => {
     form.elements.base.value = "https://api.deepseek.com";
+    form.dataset.provider = "deepseek";
+    form.elements.key.value = "";
     preferredChat = "deepseek-chat";
     form.elements.key.focus();
   });
   form.addEventListener("submit", e => {
     e.preventDefault();
     void run(e.submitter || form.querySelector("button"), async () => {
-      const cfg = await api("/settings", json({service:form.dataset.service, base:form.elements.base.value, key:form.elements.key.value}));
+      const cfg = await api("/settings", json({service:form.dataset.service, base:form.elements.base.value, key:form.elements.key.value, provider:form.dataset.provider || ""}));
       form.elements.key.value = "";
       if (form.dataset.service === "primary") { history = []; resetOutput("result-chat"); modelRows(null); by("model-ids").replaceChildren(); }
       showConnections(cfg);
@@ -181,11 +189,51 @@ for (const form of document.querySelectorAll("form.config")) {
   disconnect.addEventListener("click", () => void run(disconnect, async () => {
     const cfg = await api("/settings", json({service:form.dataset.service, base:"", key:""}));
     form.reset();
+    delete form.dataset.provider;
     if (form.dataset.service === "primary") { history = []; resetOutput("result-chat"); modelRows(null); by("model-ids").replaceChildren(); }
     showConnections(cfg);
     status("已断开该服务。");
   }));
 }
+async function loadProviders() {
+  const list = await api("/providers");
+  const tbody = by("providers");
+  tbody.replaceChildren();
+  for (const provider of list) {
+    const row = tbody.insertRow();
+    for (const value of [provider.name, provider.service === "primary" ? "主服务" : "视频服务", provider.base]) {
+      row.insertCell().textContent = value;
+    }
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "secondary";
+    btn.textContent = "配置此服务";
+    row.insertCell().append(btn);
+    btn.addEventListener("click", () => {
+      const form = by("config-" + provider.service);
+      showConfig(provider.service);
+      form.elements.base.value = provider.base;
+      form.elements.key.value = "";
+      form.dataset.provider = provider.id;
+      form.elements.key.focus();
+      status("请确认 API 地址，再输入此服务的 API Key。");
+    });
+  }
+}
+by("provider-import").addEventListener("submit", e => {
+  e.preventDefault();
+  void run(e.submitter || by("provider-import").querySelector("button"), async () => {
+    const file = by("provider-file").files[0];
+    if (!file || file.size > 4096) throw new Error("请选择 4 KB 以内的 JSON 模板。");
+    await api("/providers", {method:"POST", headers:{"Content-Type":"application/json"}, body:await file.text()});
+    by("provider-import").reset();
+    await loadProviders();
+    status("模板已导入，可在目录中选择并单独填写 API Key。");
+  });
+});
+loadProviders().catch(() => {
+  by("providers").querySelector("td").textContent = "模板读取失败，请刷新页面。";
+});
 let modelCatalog = null;
 function modelRows(ids) {
   modelCatalog = ids;

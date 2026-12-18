@@ -98,3 +98,28 @@ CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -o unified-gateway.ex
 ## 验证状态
 
 Linux 成品已通过模拟上游联调；Windows x64 成品按发布说明中的验证状态使用。当前未连接真实 Muse。
+
+## 提供商模板（0.4 预览）
+
+在「服务连接 → 提供商模板」选择内置 OpenAI、DeepSeek 或导入自己的授权 API 模板。点击「配置此服务」只预填地址，不会发请求。确认域名后再填写该服务专用 API Key，并保存。每次运行仅一个主服务和一个视频服务处于配置状态，重启后从环境变量恢复原配置；网页导入的模板与密钥不落盘。
+
+可导入不超过 4 KiB 的 JSON，例如：
+
+```json
+{"schema":1,"id":"my-team-api","name":"团队 API","service":"primary","base":"https://api.example.com/v1"}
+```
+
+`service` 为 `primary` 或 `video`，`base` 须为授权 HTTPS API 的基地址。禁止在模板里放密钥；模板不允许脚本、Cookie 或附加认证字段。不要给陌生地址填你的现有密钥。主服务新增转发 `POST /v1/responses` 与 `POST /v1/images/edits`，仅在配置的上游支持时可用；视频仍走 `/v1/videos`。
+
+这个模板接口是 GenFuse 独立实现的，不兼容 Agent2API 的 WASM、任务、采集或脚本插件。上游各类插件说明与各自源码见 [Agent2API 插件开发指南](https://github.com/aimod-cc/Agent2API/blob/main/docs/plugin-development.md)。
+
+| Agent2API 功能 | GenFuse 0.4 预览现状 |
+| --- | --- |
+| 安装插件、添加账号 | 浏览和导入 GenFuse JSON 模板，手动添加 API Key；不是 Agent2API 插件运行时 |
+| 模型目录、筛选 | 从主服务刷新并筛选；无模型别名或跨账号模型组 |
+| 统一模型协议 | Chat、Responses、Images 生成与编辑、Videos；不转换 Anthropic Messages |
+| 多账号路由、负载均衡、会话粘滞、故障切换 | 未实现 |
+| 网关密钥 | 单网关 Key；无多 Key 范围、配额和并发策略 |
+| 用量报表、定时任务、本地采集 | 未实现 |
+| 自动检测/修改 Agent 客户端配置 | 未实现；客户端可手动填 Base URL |
+| 网页登录复用、自动换账号绕过额度 | 不支持；只调用有权使用的 API |

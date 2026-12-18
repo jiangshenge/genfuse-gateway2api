@@ -81,6 +81,15 @@
      <div class="actions"><button>保存视频服务</button><button type="button" class="secondary disconnect">清除配置</button></div>
     </form>
    </div>
+   <div class="panel">
+    <div class="toolbar"><h2>提供商模板</h2><span class="muted">只读取配置，不执行插件代码</span></div>
+    <div class="table-wrap"><table><thead><tr><th>名称</th><th>用途</th><th>API 地址</th><th>操作</th></tr></thead><tbody id="providers"><tr><td colspan="4" class="empty">正在读取模板…</td></tr></tbody></table></div>
+    <form id="provider-import" class="pad">
+     <label>导入 GenFuse 模板 JSON<input id="provider-file" type="file" accept=".json,application/json" required></label>
+     <div class="actions"><button type="submit">导入模板</button></div>
+     <p class="muted">只在本次运行中有效。不支持 Agent2API 插件包，请勿上传包含密钥的文件。</p>
+    </form>
+   </div>
   </section>
   <section id="page-models" data-page="models" hidden>
    <div class="page-head"><div><h1>模型管理</h1><p>从主服务读取模型列表。视频模型 ID 请查阅你所用服务的文档。</p></div><button type="button" id="refresh-models">刷新模型</button></div>

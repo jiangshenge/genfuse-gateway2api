@@ -93,6 +93,11 @@ func proxy(up *upstream) http.Handler {
 		},
 		ModifyResponse: func(r *http.Response) error {
 			r.Header.Del("Set-Cookie")
+			r.Header.Del("Set-Cookie2")
+			r.Header.Del("Clear-Site-Data")
+			r.Header.Del("Refresh")
+			r.Header.Set("X-Content-Type-Options", "nosniff")
+			r.Header.Set("Content-Security-Policy", "sandbox; default-src 'none'; frame-ancestors 'none'")
 			if r.StatusCode >= 300 && r.StatusCode < 400 && r.Header.Get("Location") != "" {
 				return errors.New("upstream redirect not supported")
 			}
@@ -130,7 +135,7 @@ func handler(c config) http.Handler {
 		switch r.URL.Path {
 		case "/v1/models":
 			allowed = http.MethodGet
-		case "/v1/chat/completions", "/v1/images/generations":
+		case "/v1/chat/completions", "/v1/responses", "/v1/images/generations", "/v1/images/edits":
 			allowed = http.MethodPost
 		case "/v1/videos":
 			allowed = http.MethodPost
@@ -160,7 +165,7 @@ func handler(c config) http.Handler {
 	})
 }
 
-const version = "v0.3.0"
+const version = "v0.4.0-preview.1"
 
 func main() {
 	webMode := (len(os.Args) == 2 && os.Args[1] == "--web") ||

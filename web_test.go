@@ -22,6 +22,10 @@ func TestLocalWebWorkflow(t *testing.T) {
 			io.WriteString(w, `{"data":[{"id":"example"}]}`)
 		case "/v1/chat/completions":
 			io.WriteString(w, `{"choices":[{"message":{"content":"reply"}}]}`)
+		case "/v1/responses":
+			io.WriteString(w, `{"object":"response"}`)
+		case "/v1/images/edits":
+			io.WriteString(w, `{"data":[{"url":"https://example.test/edited.png"}]}`)
 		case "/v1/images/generations":
 			io.WriteString(w, `{"data":[{"url":"https://example.test/image.png"}]}`)
 		case "/v1/videos":
@@ -74,6 +78,44 @@ func TestLocalWebWorkflow(t *testing.T) {
 	if request("GET", "/panel/settings", "", "", "").Code != 403 || request("GET", "/v1/models", "", "", "").Code != 401 {
 		t.Fatal("expected authentication for API and settings")
 	}
+	if request("GET", "/panel/providers", "", "", "").Code != 403 {
+		t.Fatal("provider catalog must be protected")
+	}
+	preset := request("GET", "/panel/providers", token[1], "", "")
+	if preset.Code != 200 || !strings.Contains(preset.Body.String(), "https://api.deepseek.com") {
+		t.Fatal("missing built-in templates")
+	}
+	valid := `{"schema":1,"id":"test-provider","name":"Test","service":"primary","base":"https://api.example.com/v1"}`
+	for _, tc := range []struct {
+		body string
+		code int
+	}{
+		{strings.Replace(valid, "https:", "http:", 1), 400},
+		{strings.Replace(valid, "api.example.com", "api.example.com:9443", 1), 400},
+		{strings.Replace(valid, "test-provider", "deepseek", 1), 409},
+		{strings.TrimSuffix(valid, "}") + `,"key":"do-not-store"}`, 400},
+		{valid + " {}", 400},
+		{valid, 201},
+		{valid, 409},
+	} {
+		res := request("POST", "/panel/providers", token[1], tc.body, "application/json")
+		if res.Code != tc.code {
+			t.Errorf("import status: got %d, want %d", res.Code, tc.code)
+		}
+	}
+	for _, args := range []map[string]string{
+		{"provider": "test-provider", "service": "video", "base": "https://api.example.com/v1", "key": "secret"},
+		{"provider": "test-provider", "service": "primary", "base": "https://other.example.com/v1", "key": "secret"},
+	} {
+		body, _ := json.Marshal(args)
+		if request("POST", "/panel/settings", token[1], string(body), "application/json").Code != 400 {
+			t.Error("provider must be pinned to its endpoint and service")
+		}
+	}
+	data, _ := json.Marshal(map[string]string{"provider": "test-provider", "service": "primary", "base": "https://api.example.com/v1", "key": "secret"})
+	if w := request("POST", "/panel/settings", token[1], string(data), "application/json"); w.Code != 200 || strings.Contains(w.Body.String(), "secret") {
+		t.Fatal("valid template could not be configured or disclosed key")
+	}
 	for _, service := range []string{"primary", "video"} {
 		data, _ := json.Marshal(map[string]string{"service": service, "base": up.URL + "/v1", "key": "test-upstream"})
 		w := request("POST", "/panel/settings", token[1], string(data), "application/json")
@@ -89,6 +131,8 @@ func TestLocalWebWorkflow(t *testing.T) {
 	for _, tc := range []struct{ method, path, body, ct, want string }{
 		{"GET", "/panel/v1/models", "", "", "example"},
 		{"POST", "/panel/v1/chat/completions", `{"model":"example"}`, "application/json", "reply"},
+		{"POST", "/panel/v1/responses", `{"model":"example"}`, "application/json", "response"},
+		{"POST", "/panel/v1/images/edits", parts.String(), m.FormDataContentType(), "edited.png"},
 		{"POST", "/panel/v1/images/generations", `{"model":"example"}`, "application/json", "image.png"},
 		{"POST", "/panel/v1/videos", `{"model":"example"}`, "application/json", "video_1"},
 		{"POST", "/panel/v1/videos", parts.String(), m.FormDataContentType(), "video_1"},

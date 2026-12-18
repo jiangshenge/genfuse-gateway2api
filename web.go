@@ -32,6 +32,7 @@ func webHandler(host string, initial config) (http.Handler, error) {
 	}
 	home = []byte(strings.Replace(string(home), "__PANEL_TOKEN__", token, 1))
 	origin := "http://" + host
+	providers := newProviderLibrary()
 	type state struct {
 		cfg config
 		api http.Handler
@@ -83,10 +84,14 @@ func webHandler(host string, initial config) (http.Handler, error) {
 			failure(w, 403, "invalid_panel_session")
 			return
 		}
+		if r.URL.Path == "/panel/providers" {
+			providers.ServeHTTP(w, r)
+			return
+		}
 		snapshot := current.Load()
 		if r.URL.Path == "/panel/settings" {
 			if r.Method == http.MethodPost {
-				var in struct{ Service, Base, Key string }
+				var in struct{ Service, Base, Key, Provider string }
 				dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32<<10))
 				if dec.Decode(&in) != nil || dec.Decode(new(any)) != io.EOF {
 					failure(w, 400, "invalid_settings")
@@ -98,6 +103,13 @@ func webHandler(host string, initial config) (http.Handler, error) {
 				default:
 					failure(w, 400, "unknown_service")
 					return
+				}
+				if in.Provider != "" {
+					tpl, ok := providers.get(in.Provider)
+					if !ok || tpl.Service != in.Service || in.Base != tpl.Base || in.Key == "" {
+						failure(w, 400, "provider_configuration_mismatch")
+						return
+					}
 				}
 				up, err := readUpstream(in.Base, in.Key)
 				if err != nil {
@@ -132,7 +144,7 @@ func webHandler(host string, initial config) (http.Handler, error) {
 		}
 		target := strings.TrimPrefix(r.URL.Path, "/panel")
 		switch target {
-		case "/v1/models", "/v1/chat/completions", "/v1/images/generations", "/v1/videos":
+		case "/v1/models", "/v1/chat/completions", "/v1/responses", "/v1/images/generations", "/v1/images/edits", "/v1/videos":
 		default:
 			if !videoJob.MatchString(target) {
 				failure(w, 404, "unknown_route")
