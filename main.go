@@ -1,0 +1,183 @@
+package main
+
+import (
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/json"
+	"errors"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"net/http/httputil"
+	"net/url"
+	"os"
+	"regexp"
+	"strings"
+	"time"
+)
+
+type upstream struct {
+	base *url.URL
+	key  string
+}
+type config struct {
+	key            string
+	primary, video *upstream
+}
+
+var videoJob = regexp.MustCompile("^/v1/videos/[A-Za-z0-9_-]{1,128}(/content)?$")
+var transport = &http.Transport{
+	DialContext:  (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+	MaxIdleConns: 32, MaxIdleConnsPerHost: 8, IdleConnTimeout: 60 * time.Second,
+	TLSHandshakeTimeout: 10 * time.Second, ResponseHeaderTimeout: 3 * time.Minute,
+	ExpectContinueTimeout: time.Second,
+}
+
+func loopback(host string) bool {
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
+func readUpstream(raw, key string) (*upstream, error) {
+	if raw == "" && key == "" {
+		return nil, nil
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Hostname() == "" || u.Opaque != "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || u.RawPath != "" || strings.ContainsAny(u.Path, "%\\") {
+		return nil, errors.New("invalid upstream base URL")
+	}
+	for _, segment := range strings.Split(u.Path, "/") {
+		if segment == "." || segment == ".." {
+			return nil, errors.New("invalid upstream path")
+		}
+	}
+	if u.Scheme != "https" && !(u.Scheme == "http" && loopback(u.Hostname())) {
+		return nil, errors.New("upstream requires HTTPS or loopback HTTP")
+	}
+	if key == "" || strings.ContainsAny(key, "\r\n") {
+		return nil, errors.New("missing or invalid upstream key")
+	}
+	return &upstream{u, key}, nil
+}
+
+func failure(w http.ResponseWriter, status int, code string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{"message": code, "type": "gateway_error", "code": code}})
+}
+
+func proxy(up *upstream) http.Handler {
+	if up == nil {
+		return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { failure(w, 503, "upstream_not_configured") })
+	}
+	return &httputil.ReverseProxy{
+		Transport: transport, FlushInterval: -1, ErrorLog: log.New(io.Discard, "", 0),
+		Rewrite: func(p *httputil.ProxyRequest) {
+			p.SetURL(up.base)
+			p.Out.URL.Path = strings.TrimRight(up.base.Path, "/") + strings.TrimPrefix(p.In.URL.Path, "/v1")
+			p.Out.URL.RawPath = ""
+			p.Out.Header = make(http.Header)
+			// Never forward the client gateway key, cookies, or identity headers.
+			for _, h := range []string{"Accept", "Content-Type", "Range", "Idempotency-Key"} {
+				for _, value := range p.In.Header.Values(h) {
+					p.Out.Header.Add(h, value)
+				}
+			}
+			p.Out.Header.Set("Authorization", "Bearer "+up.key)
+		},
+		ModifyResponse: func(r *http.Response) error {
+			r.Header.Del("Set-Cookie")
+			if r.StatusCode >= 300 && r.StatusCode < 400 && r.Header.Get("Location") != "" {
+				return errors.New("upstream redirect not supported")
+			}
+			r.Header.Del("Alt-Svc")
+			r.Header.Del("Location")
+			r.Header.Set("Cache-Control", "no-store")
+			return nil
+		},
+		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, _ error) { failure(w, 502, "upstream_unavailable") },
+	}
+}
+
+func handler(c config) http.Handler {
+	primary := proxy(c.primary)
+	video := proxy(c.video)
+	expected := sha256.Sum256([]byte("Bearer " + c.key))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/healthz" && r.Method == http.MethodGet {
+			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set("Cache-Control", "no-store")
+			_, _ = io.WriteString(w, "{\"status\":\"ok\"}\n")
+			return
+		}
+		supplied := sha256.Sum256([]byte(r.Header.Get("Authorization")))
+		if c.key == "" || subtle.ConstantTimeCompare(expected[:], supplied[:]) != 1 {
+			failure(w, 401, "invalid_gateway_key")
+			return
+		}
+		if r.URL.RawPath != "" || r.Header.Get("Upgrade") != "" || r.URL.IsAbs() {
+			failure(w, 400, "unsupported_request")
+			return
+		}
+		target := primary
+		var allowed string
+		switch r.URL.Path {
+		case "/v1/models":
+			allowed = http.MethodGet
+		case "/v1/chat/completions", "/v1/images/generations":
+			allowed = http.MethodPost
+		case "/v1/videos":
+			allowed = http.MethodPost
+			target = video
+		default:
+			if !videoJob.MatchString(r.URL.Path) {
+				failure(w, 404, "unknown_route")
+				return
+			}
+			allowed = http.MethodGet
+			target = video
+		}
+		if r.Method != allowed {
+			w.Header().Set("Allow", allowed)
+			failure(w, 405, "method_not_allowed")
+			return
+		}
+		const limit = 64 << 20
+		if r.ContentLength > limit {
+			failure(w, 413, "request_too_large")
+			return
+		}
+		if r.Body != nil {
+			r.Body = http.MaxBytesReader(w, r.Body, limit)
+		}
+		target.ServeHTTP(w, r)
+	})
+}
+
+func main() {
+	key := os.Getenv("GATEWAY_KEY")
+	if len(key) < 24 || strings.ContainsAny(key, " \t\r\n") {
+		log.Fatal("GATEWAY_KEY must be at least 24 characters with no whitespace")
+	}
+	primary, err := readUpstream(os.Getenv("PRIMARY_BASE_URL"), os.Getenv("PRIMARY_API_KEY"))
+	if err != nil {
+		log.Fatalf("PRIMARY: %v", err)
+	}
+	video, err := readUpstream(os.Getenv("VIDEO_BASE_URL"), os.Getenv("VIDEO_API_KEY"))
+	if err != nil {
+		log.Fatalf("VIDEO: %v", err)
+	}
+	bind := os.Getenv("GATEWAY_LISTEN")
+	if bind == "" {
+		bind = "127.0.0.1:8787"
+	}
+	host, _, err := net.SplitHostPort(bind)
+	if err != nil || !loopback(host) {
+		log.Fatal("GATEWAY_LISTEN must use a loopback IP and port")
+	}
+	s := &http.Server{Addr: bind, Handler: handler(config{key, primary, video}), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 2 * time.Minute, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 32 << 10}
+	log.Printf("local gateway listening on %s", bind)
+	log.Fatal(s.ListenAndServe())
+}
