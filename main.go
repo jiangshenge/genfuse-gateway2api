@@ -1,10 +1,12 @@
 package main
 
 import (
+	"bufio"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"net"
@@ -157,27 +159,88 @@ func handler(c config) http.Handler {
 }
 
 func main() {
-	key := os.Getenv("GATEWAY_KEY")
-	if len(key) < 24 || strings.ContainsAny(key, " \t\r\n") {
-		log.Fatal("GATEWAY_KEY must be at least 24 characters with no whitespace")
+	interactive := consoleAvailable() && (os.Getenv("GATEWAY_KEY") == "" || len(os.Args) == 2 && os.Args[1] == "--setup")
+	if len(os.Args) > 1 {
+		switch {
+		case len(os.Args) == 2 && os.Args[1] == "--version":
+			fmt.Println("GenFuse Gateway v0.1.1")
+			return
+		case len(os.Args) == 2 && os.Args[1] == "--setup":
+			if !interactive {
+				log.Fatal("Setup requires an interactive Windows console")
+			}
+		default:
+			log.Fatal("Usage: unified-gateway [--setup | --version]")
+		}
 	}
-	primary, err := readUpstream(os.Getenv("PRIMARY_BASE_URL"), os.Getenv("PRIMARY_API_KEY"))
+	input := bufio.NewReader(os.Stdin)
+	if err := run(interactive, input); err != nil {
+		fmt.Fprintln(os.Stderr, "Startup error:", err)
+		if interactive {
+			fmt.Fprint(os.Stderr, "Press Enter to close this window...")
+			_, _ = input.ReadString('\n')
+		}
+		os.Exit(1)
+	}
+}
+
+func run(interactive bool, input *bufio.Reader) error {
+	key := os.Getenv("GATEWAY_KEY")
+	pURL, pKey := os.Getenv("PRIMARY_BASE_URL"), os.Getenv("PRIMARY_API_KEY")
+	showKey := false
+	if interactive {
+		fmt.Println("GenFuse Gateway v0.1.1")
+		fmt.Println("1. DeepSeek chat  2. Custom compatible API  3. Health check only")
+		var err error
+		pURL, pKey, err = promptPrimary(input, os.Stdout, readSecret)
+		if err != nil {
+			return err
+		}
+		if key == "" {
+			key, err = newGatewayKey()
+			if err != nil {
+				return err
+			}
+			showKey = true
+		}
+	}
+	if len(key) < 24 || strings.ContainsAny(key, " \t\r\n") {
+		return errors.New("GATEWAY_KEY must be at least 24 characters with no whitespace. On Windows, run Start-GenFuse.cmd for setup.")
+	}
+	primary, err := readUpstream(pURL, pKey)
 	if err != nil {
-		log.Fatalf("PRIMARY: %v", err)
+		return fmt.Errorf("primary upstream: %w", err)
 	}
 	video, err := readUpstream(os.Getenv("VIDEO_BASE_URL"), os.Getenv("VIDEO_API_KEY"))
 	if err != nil {
-		log.Fatalf("VIDEO: %v", err)
+		return fmt.Errorf("video upstream: %w", err)
 	}
 	bind := os.Getenv("GATEWAY_LISTEN")
 	if bind == "" {
 		bind = "127.0.0.1:8787"
 	}
-	host, _, err := net.SplitHostPort(bind)
-	if err != nil || !loopback(host) {
-		log.Fatal("GATEWAY_LISTEN must use a loopback IP and port")
+	host, port, err := net.SplitHostPort(bind)
+	if err != nil || !loopback(host) || port == "" || port == "0" {
+		return errors.New("GATEWAY_LISTEN must use a loopback IP and nonzero port")
+	}
+	listener, err := net.Listen("tcp", bind)
+	if err != nil {
+		return fmt.Errorf("cannot listen on %s: %w", bind, err)
+	}
+	defer listener.Close()
+	if interactive {
+		fmt.Printf("Health check: http://%s/healthz\nAPI Base URL: http://%s/v1\n", bind, bind)
+		if showKey {
+			fmt.Printf("Gateway key for this session (keep private): %s\n", key)
+		} else {
+			fmt.Println("Using GATEWAY_KEY from the environment.")
+		}
+		if primary == nil {
+			fmt.Println("No chat upstream. Only the health check is available unless a video upstream is configured.")
+		}
+		fmt.Println("Keep this window open while using the gateway. Press Ctrl+C to stop.")
 	}
 	s := &http.Server{Addr: bind, Handler: handler(config{key, primary, video}), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 2 * time.Minute, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 32 << 10}
 	log.Printf("local gateway listening on %s", bind)
-	log.Fatal(s.ListenAndServe())
+	return s.Serve(listener)
 }

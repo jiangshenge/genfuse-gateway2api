@@ -61,20 +61,11 @@ bash uninstall-ubuntu.sh
 
 ## Windows x64
 
-解压 `unified-gateway-windows-x64.zip`，打开 PowerShell 进入解压目录。下例同样把已有本地 Agent2API 当作主上游，密钥输入不会回显。
+1. 在 GitHub Releases 下载 Windows x64 ZIP，并右键选择「全部解压」。请不要在压缩包预览窗口里运行。
+2. 双击解压目录里的 `Start-GenFuse.cmd`。选择 **1** 配置 DeepSeek，或选择 **3** 先检查网关能否启动。选择 DeepSeek 时，按提示输入官方 API Key（不会回显，也不会写进文件）。
+3. 启动后保持窗口打开。客户端用窗口显示的 API 地址和网关密钥。每次不设置 `GATEWAY_KEY` 时，启动程序会生成一把仅本次运行使用的网关密钥。
 
-```powershell
-$env:GATEWAY_KEY = (& {
-  $b = New-Object byte[] 32
-  $rng = [Security.Cryptography.RandomNumberGenerator]::Create()
-  try { $rng.GetBytes($b) } finally { $rng.Dispose() }
-  [BitConverter]::ToString($b).Replace('-', '').ToLowerInvariant()
-})
-$env:PRIMARY_BASE_URL = 'http://127.0.0.1:3065/v1'
-$env:PRIMARY_API_KEY = (New-Object System.Management.Automation.PSCredential('api', (Read-Host 'Agent2API 网关密钥' -AsSecureString))).GetNetworkCredential().Password
-# 配置视频时也设置 VIDEO_BASE_URL 和 VIDEO_API_KEY
-.\unified-gateway.exe
-```
+如需看到详细错误，也可在解压目录打开 PowerShell，运行 `.\unified-gateway.exe`。高级用法：设置 `GATEWAY_KEY`（至少 24 字符，无空白）、`PRIMARY_BASE_URL` 和 `PRIMARY_API_KEY` 后，可从终端直接启动。视频服务仍用 `VIDEO_BASE_URL` 和 `VIDEO_API_KEY` 配置。请勿在聊天里发送密钥。
 
 首次启动后，可在浏览器打开 `http://127.0.0.1:8787/healthz`，看到 `{"status":"ok"}`。机器上不需要安装 Go 才能运行预编译版本。Windows 二进制未签名；可核对压缩包 SHA-256，也可自行编译。
 
@@ -93,4 +84,4 @@ CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -o unified-gateway.ex
 
 ## 验证状态
 
-Linux 成品已通过模拟上游联调；Windows x64 成品已编译并校验，未在 Windows 实机运行。当前未连接真实 Muse。
+Linux 成品已通过模拟上游联调；Windows x64 成品按发布说明中的验证状态使用。当前未连接真实 Muse。
