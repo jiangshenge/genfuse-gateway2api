@@ -26,7 +26,15 @@ MIT 许可的独立本地网关，可与 Agent2API 搭配使用。**这不是 Mu
 bash install-ubuntu.sh
 ```
 
-脚本校验压缩包后把程序安装为 `~/.local/bin/genfuse-gateway`，不需要 sudo。也可以不用脚本，直接解压运行。
+如需在安装前刷新 Ubuntu 的软件包列表，改为运行：
+
+```bash
+bash install-ubuntu.sh --update-package-index
+```
+
+选项只运行 `apt-get update`，不升级系统或安装系统软件包。需要时会请求 sudo。不要用 sudo 启动整个安装脚本，否则程序会装到 root 的用户目录。
+
+脚本校验压缩包后把程序安装为 `~/.local/bin/genfuse-gateway`。默认安装不需要 sudo。也可以不用脚本，直接解压运行。
 
 解压 `unified-gateway-ubuntu-x86_64.tar.gz`，进入解压后的目录。下例仅演示把已有的本地 Agent2API 当作主上游；用你自己的密钥替换输入。若没有兼容视频服务，可暂不配置 VIDEO。
 
@@ -40,6 +48,16 @@ export PRIMARY_API_KEY
 ```
 
 同一个终端里的子进程会继承这些环境变量。要在另一个终端测试认证请求，把网关密钥安全地提供给该终端或 API 客户端。
+
+### 卸载 Ubuntu 版
+
+先停止正在运行的网关，然后执行：
+
+```bash
+bash uninstall-ubuntu.sh
+```
+
+仅删除当前用户的安装程序，保留配置、密钥和其他文件。如果安装时设置了 `XDG_BIN_HOME`，卸载时也需使用同一个值。可先通过 `--dry-run` 查看将删除的路径。
 
 ## Windows x64
 
