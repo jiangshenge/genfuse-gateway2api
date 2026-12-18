@@ -30,15 +30,20 @@ var officialProviders = []officialProvider{
 	{"glm", "智谱 GLM", "https://open.bigmodel.cn/api/paas/v4", "openai", "https://docs.bigmodel.cn/cn/guide/start/quick-start"},
 }
 
+type providerConnection struct {
+	handler http.Handler
+	standby *standbyTransport
+}
+
 type agentConnections struct {
 	mu          sync.RWMutex
 	key         string
-	credentials map[string]http.Handler
+	credentials map[string]providerConnection
 	catalog     []officialProvider
 }
 
 func newAgentConnections(key string) *agentConnections {
-	return &agentConnections{key: key, credentials: make(map[string]http.Handler), catalog: officialProviders}
+	return &agentConnections{key: key, credentials: make(map[string]providerConnection), catalog: officialProviders}
 }
 func (a *agentConnections) lookup(id string) (officialProvider, bool) {
 	for _, p := range a.catalog {
@@ -62,13 +67,15 @@ func (a *agentConnections) settings(w http.ResponseWriter, r *http.Request) {
 	case http.MethodGet:
 	case http.MethodPost:
 		var in struct {
-			ID         string
-			Key        string
-			Disconnect bool
+			ID              string
+			Key             string
+			BackupKey       string
+			AuthorizeBackup bool
+			Disconnect      bool
 		}
 		d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10))
 		d.DisallowUnknownFields()
-		if d.Decode(&in) != nil || d.Decode(new(any)) != io.EOF || (in.Disconnect && in.Key != "") {
+		if d.Decode(&in) != nil || d.Decode(new(any)) != io.EOF || (in.Disconnect && (in.Key != "" || in.BackupKey != "" || in.AuthorizeBackup)) {
 			failure(w, 400, "invalid_provider_credentials")
 			return
 		}
@@ -77,20 +84,38 @@ func (a *agentConnections) settings(w http.ResponseWriter, r *http.Request) {
 			failure(w, 404, "unknown_provider")
 			return
 		}
-		var h http.Handler
+		var conn providerConnection
 		if !in.Disconnect {
 			up, err := readUpstream(p.Base, strings.TrimSpace(in.Key))
 			if err != nil || up == nil {
 				failure(w, 400, "invalid_provider_credentials")
 				return
 			}
-			h = proxyWithProtocol(up, p.Protocol)
+			key := strings.TrimSpace(in.BackupKey)
+			if key != "" {
+				if !in.AuthorizeBackup || key == up.key {
+					failure(w, 400, "backup_authorization_required")
+					return
+				}
+				if _, err := readUpstream(p.Base, key); err != nil {
+					failure(w, 400, "invalid_provider_credentials")
+					return
+				}
+				conn.standby = &standbyTransport{base: transport, key: key, protocol: p.Protocol}
+				conn.handler = proxyWithTransport(up, p.Protocol, conn.standby)
+			} else {
+				if in.AuthorizeBackup {
+					failure(w, 400, "invalid_provider_credentials")
+					return
+				}
+				conn.handler = proxyWithProtocol(up, p.Protocol)
+			}
 		}
 		a.mu.Lock()
 		if in.Disconnect {
 			delete(a.credentials, in.ID)
 		} else {
-			a.credentials[in.ID] = h
+			a.credentials[in.ID] = conn
 		}
 		a.mu.Unlock()
 	default:
@@ -99,12 +124,19 @@ func (a *agentConnections) settings(w http.ResponseWriter, r *http.Request) {
 	}
 	type display struct {
 		officialProvider
-		Connected bool `json:"connected"`
+		Connected bool   `json:"connected"`
+		Backup    bool   `json:"backup"`
+		Switches  uint64 `json:"switches"`
 	}
 	out := make([]display, 0, len(a.catalog))
 	a.mu.RLock()
 	for _, p := range a.catalog {
-		out = append(out, display{p, a.credentials[p.ID] != nil})
+		conn := a.credentials[p.ID]
+		var count uint64
+		if conn.standby != nil {
+			count = conn.standby.switches.Load()
+		}
+		out = append(out, display{p, conn.handler != nil, conn.standby != nil, count})
 	}
 	a.mu.RUnlock()
 	w.Header().Set("Content-Type", "application/json")
@@ -162,7 +194,7 @@ func (a *agentConnections) forward(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.mu.RLock()
-	h := a.credentials[id]
+	h := a.credentials[id].handler
 	a.mu.RUnlock()
 	if h == nil {
 		failure(w, 503, "upstream_not_configured")

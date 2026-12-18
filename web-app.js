@@ -14,6 +14,7 @@ const codes = {
   "missing or invalid upstream key": "请填写有效的 API Key。",
   "invalid upstream base URL": "API 地址格式不正确。",
   "upstream requires HTTPS or loopback HTTP": "API 地址需要用 HTTPS；只允许本机回环地址使用 HTTP。",
+  backup_authorization_required: "备用账号要使用不同的 API Key，并确认你有权用于故障切换。",
   invalid_provider_credentials: "请填写服务商的官方 API Key。",
   unsupported_provider_route: "这个服务商不支持所选的 API 协议。",
   invalid_model_alias: "模型名或上游 ID 格式不正确，请使用服务商支持的 ID。",
@@ -144,6 +145,7 @@ function page() {
     modelOptions();
   }
   if (route !== "agents") hideAgentKey();
+  if (route === "agents" && previous !== "agents") refreshOfficialConnections();
   previous = route;
 }
 window.addEventListener("hashchange", page);
@@ -316,6 +318,7 @@ function renderAgentProvider() {
   by("agent-provider-status").textContent = current.connected ? "已保存密钥（尚未验证连通性）" : "未配置";
   by("agent-fetch-models").disabled = !current.connected;
   by("agent-disconnect").disabled = !current.connected;
+  by("agent-pool-status").textContent = current.backup ? "已配置备用 · 本次运行尝试切换 " + current.switches + " 次" : "未配置备用账号。";
   agentSnippet();
 }
 function showOfficialConnections(data) {
@@ -331,6 +334,8 @@ async function agentUpdate(values) {
 }
 providerSelect.addEventListener("change", () => {
   by("agent-provider-key").value = "";
+  by("agent-backup-key").value = "";
+  by("agent-backup-auth").checked = false;
   by("agent-model").value = "";
   by("agent-models").replaceChildren();
   renderAgentProvider();
@@ -341,8 +346,12 @@ providerForm.addEventListener("submit", e => {
   e.preventDefault();
   void run(e.submitter || providerForm.querySelector("button"), async () => {
     const id = providerSelect.value;
-    await agentUpdate({id,key:by("agent-provider-key").value});
-    by("agent-provider-key").value = "";
+    await agentUpdate({id,key:by("agent-provider-key").value,backupKey:by("agent-backup-key").value.trim(),authorizeBackup:by("agent-backup-auth").checked});
+    if (providerSelect.value === id) {
+      by("agent-provider-key").value = "";
+      by("agent-backup-key").value = "";
+      by("agent-backup-auth").checked = false;
+    }
     if (providerSelect.value === id) by("agent-models").replaceChildren();
     status("已保存该服务商的密钥。可以读取模型检查连接。");
   });
@@ -363,7 +372,9 @@ by("agent-fetch-models").addEventListener("click", () => void run(by("agent-fetc
     const ids = [...new Set((Array.isArray(d.data)?d.data:[]).map(x=>x?.id).filter(x=>typeof x==="string" && x.length<=180))].slice(0,250);
     by("agent-models").replaceChildren(...ids.map(id=>new Option(id,id)));
     status(ids.length ? "已读取 "+ids.length+" 个模型，请在模型 ID 框选择。" : "未读到模型，请按官方文档手动填写 ID。");
-  } finally { queueMicrotask(renderAgentProvider); }
+  } finally {
+    try { showOfficialConnections(await api("/client-connections")); } catch {}
+  }
 }));
 by("agent-reveal").addEventListener("click", () => void run(by("agent-reveal"), async () => {
   if (!by("agent-client-secret-label").hidden) { hideAgentKey(); return; }
@@ -376,9 +387,11 @@ by("agent-reveal").addEventListener("click", () => void run(by("agent-reveal"), 
   by("agent-reveal").textContent = "隐藏客户端密钥";
   agentSecret.select();
 }));
-api("/client-connections").then(showOfficialConnections).catch(() => {
-  by("agent-provider-status").textContent = "服务商目录读取失败，请刷新。";
-});
+function refreshOfficialConnections() {
+  api("/client-connections").then(showOfficialConnections).catch(() => {
+    by("agent-provider-status").textContent = "服务商目录读取失败，请刷新。";
+  });
+}
 let modelCatalog = null;
 const kindLabels = {chat:"对话", image:"图片", video:"视频"};
 const aliasForm = by("alias-form");

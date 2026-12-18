@@ -12,3 +12,4 @@ label{display:block;color:var(--text);font-size:13px;font-weight:600;margin-bott
 
 #gateway-version{font-size:10px;letter-spacing:0;white-space:nowrap}
 .brand:has(#gateway-version){flex-wrap:wrap}
+#agent-backup-auth{display:inline-block;width:auto;margin:0 4px 0 0;vertical-align:middle}

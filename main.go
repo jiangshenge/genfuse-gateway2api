@@ -75,11 +75,15 @@ func failure(w http.ResponseWriter, status int, code string) {
 func proxy(up *upstream) http.Handler { return proxyWithProtocol(up, "openai") }
 
 func proxyWithProtocol(up *upstream, protocol string) http.Handler {
+	return proxyWithTransport(up, protocol, transport)
+}
+
+func proxyWithTransport(up *upstream, protocol string, rt http.RoundTripper) http.Handler {
 	if up == nil {
 		return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { failure(w, 503, "upstream_not_configured") })
 	}
 	return &httputil.ReverseProxy{
-		Transport: transport, FlushInterval: -1, ErrorLog: log.New(io.Discard, "", 0),
+		Transport: rt, FlushInterval: -1, ErrorLog: log.New(io.Discard, "", 0),
 		Rewrite: func(p *httputil.ProxyRequest) {
 			p.SetURL(up.base)
 			p.Out.URL.Path = strings.TrimRight(up.base.Path, "/") + strings.TrimPrefix(p.In.URL.Path, "/v1")
@@ -192,7 +196,7 @@ func handlerWithAliases(c config, aliases *aliasBook) http.Handler {
 	})
 }
 
-const version = "v0.4.0-preview.3"
+const version = "v0.4.0-preview.4"
 
 func main() {
 	webMode := (len(os.Args) == 2 && os.Args[1] == "--web") ||
