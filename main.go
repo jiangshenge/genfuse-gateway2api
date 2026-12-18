@@ -110,7 +110,9 @@ func proxy(up *upstream) http.Handler {
 	}
 }
 
-func handler(c config) http.Handler {
+func handler(c config) http.Handler { return handlerWithAliases(c, nil) }
+
+func handlerWithAliases(c config, aliases *aliasBook) http.Handler {
 	primary := proxy(c.primary)
 	video := proxy(c.video)
 	expected := sha256.Sum256([]byte("Bearer " + c.key))
@@ -161,11 +163,22 @@ func handler(c config) http.Handler {
 		if r.Body != nil {
 			r.Body = http.MaxBytesReader(w, r.Body, limit)
 		}
+		if r.Method == http.MethodPost {
+			if err := aliases.resolve(r); err != nil {
+				var max *http.MaxBytesError
+				if errors.As(err, &max) {
+					failure(w, 413, "request_too_large")
+					return
+				}
+				failure(w, 400, "invalid_model_request")
+				return
+			}
+		}
 		target.ServeHTTP(w, r)
 	})
 }
 
-const version = "v0.4.0-preview.1"
+const version = "v0.4.0-preview.2"
 
 func main() {
 	webMode := (len(os.Args) == 2 && os.Args[1] == "--web") ||

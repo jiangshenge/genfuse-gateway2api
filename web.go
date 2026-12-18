@@ -31,14 +31,16 @@ func webHandler(host string, initial config) (http.Handler, error) {
 		return nil, err
 	}
 	home = []byte(strings.Replace(string(home), "__PANEL_TOKEN__", token, 1))
+	home = []byte(strings.Replace(string(home), "__GATEWAY_VERSION__", version, 1))
 	origin := "http://" + host
+	aliases := newAliasBook()
 	providers := newProviderLibrary()
 	type state struct {
 		cfg config
 		api http.Handler
 	}
 	var current atomic.Pointer[state]
-	current.Store(&state{initial, handler(initial)})
+	current.Store(&state{initial, handlerWithAliases(initial, aliases)})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Host != host || r.URL.IsAbs() || r.URL.RawPath != "" {
 			failure(w, http.StatusForbidden, "local_address_required")
@@ -82,6 +84,10 @@ func webHandler(host string, initial config) (http.Handler, error) {
 			(r.Header.Get("Sec-Fetch-Site") != "" && r.Header.Get("Sec-Fetch-Site") != "same-origin") ||
 			subtle.ConstantTimeCompare([]byte(r.Header.Get("X-GenFuse-Panel")), []byte(token)) != 1 {
 			failure(w, 403, "invalid_panel_session")
+			return
+		}
+		if r.URL.Path == "/panel/model-aliases" {
+			aliases.ServeHTTP(w, r)
 			return
 		}
 		if r.URL.Path == "/panel/providers" {
@@ -128,7 +134,7 @@ func webHandler(host string, initial config) (http.Handler, error) {
 					} else {
 						c.video = up
 					}
-					next := &state{c, handler(c)}
+					next := &state{c, handlerWithAliases(c, aliases)}
 					if current.CompareAndSwap(snapshot, next) {
 						snapshot = next
 						break

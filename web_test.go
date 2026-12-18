@@ -21,6 +21,10 @@ func TestLocalWebWorkflow(t *testing.T) {
 		case "/v1/models":
 			io.WriteString(w, `{"data":[{"id":"example"}]}`)
 		case "/v1/chat/completions":
+			var req struct{ Model string }
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Model != "example" {
+				t.Errorf("wrong upstream chat model: %q", req.Model)
+			}
 			io.WriteString(w, `{"choices":[{"message":{"content":"reply"}}]}`)
 		case "/v1/responses":
 			io.WriteString(w, `{"object":"response"}`)
@@ -34,7 +38,13 @@ func TestLocalWebWorkflow(t *testing.T) {
 				if err != nil {
 					t.Error(err)
 				} else {
-					f.Close()
+					defer f.Close()
+					if got := r.FormValue("model"); got != "example" {
+						t.Errorf("wrong upstream video model: %q", got)
+					}
+					if body, _ := io.ReadAll(f); string(body) != "sample" {
+						t.Error("reference was not preserved")
+					}
 				}
 			}
 			io.WriteString(w, `{"id":"video_1"}`)
@@ -123,14 +133,32 @@ func TestLocalWebWorkflow(t *testing.T) {
 			t.Fatalf("configuration failed or disclosed key: %d %s", w.Code, w.Body.String())
 		}
 	}
+	if request("GET", "/panel/model-aliases", "", "", "").Code != 403 {
+		t.Fatal("model aliases must be protected")
+	}
+	if !strings.Contains(page.Body.String(), version) {
+		t.Fatal("missing program version from the page")
+	}
+	for _, alias := range []string{
+		`{"kind":"chat","alias":"my-chat","model":"example"}`,
+		`{"kind":"video","alias":"my-video","model":"example"}`,
+	} {
+		if got := request("POST", "/panel/model-aliases", token[1], alias, "application/json").Code; got != 200 {
+			t.Errorf("saving alias: %d", got)
+		}
+	}
+	if w := request("GET", "/panel/model-aliases", token[1], "", ""); w.Code != 200 || !strings.Contains(w.Body.String(), "my-video") {
+		t.Fatal("model alias listing missing")
+	}
 	var parts strings.Builder
 	m := multipart.NewWriter(&parts)
+	_ = m.WriteField("model", "my-video")
 	f, _ := m.CreateFormFile("input_reference", "ref.png")
 	io.WriteString(f, "sample")
 	m.Close()
 	for _, tc := range []struct{ method, path, body, ct, want string }{
 		{"GET", "/panel/v1/models", "", "", "example"},
-		{"POST", "/panel/v1/chat/completions", `{"model":"example"}`, "application/json", "reply"},
+		{"POST", "/panel/v1/chat/completions", `{"model":"my-chat"}`, "application/json", "reply"},
 		{"POST", "/panel/v1/responses", `{"model":"example"}`, "application/json", "response"},
 		{"POST", "/panel/v1/images/edits", parts.String(), m.FormDataContentType(), "edited.png"},
 		{"POST", "/panel/v1/images/generations", `{"model":"example"}`, "application/json", "image.png"},

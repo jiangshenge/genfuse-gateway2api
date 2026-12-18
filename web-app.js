@@ -14,6 +14,9 @@ const codes = {
   "missing or invalid upstream key": "请填写有效的 API Key。",
   "invalid upstream base URL": "API 地址格式不正确。",
   "upstream requires HTTPS or loopback HTTP": "API 地址需要用 HTTPS；只允许本机回环地址使用 HTTP。",
+  invalid_model_alias: "模型名或上游 ID 格式不正确，请使用服务商支持的 ID。",
+  model_alias_limit: "自定义模型已达上限。",
+  invalid_model_request: "模型请求格式不正确。",
   invalid_provider_template: "模板格式不正确，或包含不支持的字段。",
   invalid_provider_endpoint: "模板必须使用 HTTPS API 地址（默认端口或 443）。",
   provider_already_exists: "已存在相同 ID 的模板。",
@@ -94,8 +97,14 @@ const resultId = (mode = by("mode").value) => "result-" + (mode === "i2v" ? "vid
 const modelByMode = {};
 let previous = "";
 let preferredChat = "";
+let preferredModel = null;
+let aliasRows = [];
 function modelOptions() {
   const mode = by("mode").value;
+  const kind = mode === "i2v" ? "video" : mode;
+  const ids = kind === "video" ? [] : (modelCatalog || []);
+  const options = [...new Set([...aliasRows.filter(x => x.kind === kind).map(x => x.alias), ...ids])];
+  by("model-ids").replaceChildren(...options.map(id => new Option(id, id)));
   by("list").hidden = !["chat","image"].includes(mode);
   by("clear").hidden = mode !== "chat";
   by("ref-label").hidden = mode !== "i2v";
@@ -124,6 +133,10 @@ function page() {
       by("mode").value = mode;
       by("model").value = (route === "chat" && preferredChat) || modelByMode[mode] || "";
       if (route === "chat") preferredChat = "";
+    }
+    if (preferredModel?.kind === route) {
+      by("model").value = preferredModel.alias;
+      preferredModel = null;
     }
     for (const el of document.querySelectorAll("[data-result]")) el.hidden = el.id !== resultId();
     modelOptions();
@@ -235,6 +248,63 @@ loadProviders().catch(() => {
   by("providers").querySelector("td").textContent = "模板读取失败，请刷新页面。";
 });
 let modelCatalog = null;
+const kindLabels = {chat:"对话", image:"图片", video:"视频"};
+const aliasForm = by("alias-form");
+async function loadAliases() {
+  aliasRows = await api("/model-aliases");
+  const table = by("alias-rows");
+  table.replaceChildren();
+  if (!aliasRows.length) {
+    const td = table.insertRow().insertCell();
+    td.colSpan = 4;
+    td.className = "empty";
+    td.textContent = "还没有自定义模型。";
+  }
+  for (const entry of aliasRows) {
+    const row = table.insertRow();
+    for (const value of [entry.alias, entry.model, kindLabels[entry.kind]]) row.insertCell().textContent = value;
+    const cell = row.insertCell();
+    for (const [label, action] of [
+      ["使用", () => {
+        preferredModel = entry;
+        location.hash = entry.kind;
+      }],
+      ["编辑", () => {
+        for (const key of ["alias","model","kind"]) aliasForm.elements[key].value = entry[key];
+        aliasForm.elements.model.focus();
+      }],
+      ["移除", () => void run(cell.lastElementChild, async () => {
+        await api("/model-aliases", {...json(entry),method:"DELETE"});
+        await loadAliases();
+        status("已移除自定义模型。");
+      })],
+    ]) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "secondary";
+      btn.textContent = label;
+      btn.addEventListener("click", action);
+      cell.append(btn, " ");
+    }
+  }
+  modelOptions();
+}
+aliasForm.addEventListener("submit", e => {
+  e.preventDefault();
+  void run(e.submitter || aliasForm.querySelector("button"), async () => {
+    const data = Object.fromEntries(new FormData(aliasForm));
+    data.alias = data.alias.trim();
+    data.model = data.model.trim();
+    await api("/model-aliases", json(data));
+    aliasForm.reset();
+    await loadAliases();
+    status("已保存自定义模型。");
+  });
+});
+loadAliases().catch(() => {
+  const td = by("alias-rows").querySelector("td");
+  if (td) td.textContent = "自定义模型读取失败，请刷新页面。";
+});
 function modelRows(ids) {
   modelCatalog = ids;
   const rows = by("model-rows");
@@ -261,8 +331,8 @@ async function fetchModels(autoFill) {
   const d = await api("/v1/models");
   by("model-ids").replaceChildren();
   const ids = [...new Set((Array.isArray(d.data) ? d.data : []).map(x => x?.id).filter(x => typeof x === "string" && x.length <= 256))].slice(0,300);
-  for (const id of ids) by("model-ids").append(new Option(id, id));
   modelRows(ids);
+  modelOptions();
   if (autoFill && !by("model").value && ids.length) by("model").value = ids[0];
   status(ids.length ? "已读取 " + ids.length + " 个模型。" : "没有读到模型列表，请手动填写模型 ID。");
 }

@@ -22,7 +22,7 @@
  <symbol id="ic-book" viewBox="0 0 24 24"><path d="M5 4h13a1 1 0 0 1 1 1v15H7a2 2 0 0 1 0-4h12M5 4v14m4-9h6"/></symbol>
 </svg>
 <aside class="sidebar">
- <a class="brand" href="#overview"><span class="logo"><svg class="ico"><use href="#ic-route"/></svg></span><strong>GenFuse</strong></a>
+ <a class="brand" href="#overview"><span class="logo"><svg class="ico"><use href="#ic-route"/></svg></span><strong>GenFuse</strong><span class="pill neutral" id="gateway-version">__GATEWAY_VERSION__</span></a>
  <nav aria-label="控制台导航">
   <p>概览</p>
   <a data-nav="overview" href="#overview"><svg class="ico"><use href="#ic-grid"/></svg>运行概览</a>
@@ -95,6 +95,19 @@
    <div class="page-head"><div><h1>模型管理</h1><p>从主服务读取模型列表。视频模型 ID 请查阅你所用服务的文档。</p></div><button type="button" id="refresh-models">刷新模型</button></div>
    <div class="panel"><div class="toolbar"><h2>主服务模型</h2><label class="search">筛选<input type="search" id="model-search" placeholder="输入模型 ID"></label></div>
    <div class="table-wrap"><table><thead><tr><th>模型 ID</th><th>操作</th></tr></thead><tbody id="model-rows"><tr><td colspan="2" class="empty">点击「刷新模型」读取列表。</td></tr></tbody></table></div></div>
+   <div class="panel">
+    <div class="toolbar"><h2>自定义模型</h2><span class="muted">为上游模型设置你自己的调用名</span></div>
+    <form class="pad" id="alias-form">
+     <div class="config-fields">
+      <label>对外模型名<input name="alias" required maxlength="180" placeholder="比如 my-chat"></label>
+      <label>上游模型 ID<input name="model" required maxlength="180" placeholder="从服务商的文档复制"></label>
+      <label>使用场景<select name="kind"><option value="chat">对话 / Responses</option><option value="image">图片生成 / 编辑</option><option value="video">文生视频 / 图生视频</option></select></label>
+     </div>
+     <div class="actions"><button type="submit">保存自定义模型</button></div>
+     <p class="muted">同一场景、同名保存会更新映射。只在本次运行中生效，不会创建或下载模型。</p>
+    </form>
+    <div class="table-wrap"><table><thead><tr><th>对外模型名</th><th>上游模型 ID</th><th>场景</th><th>操作</th></tr></thead><tbody id="alias-rows"><tr><td colspan="4" class="empty">正在读取自定义模型…</td></tr></tbody></table></div>
+   </div>
   </section>
   <section id="page-studio" data-page="studio" hidden>
    <div class="page-head"><div><h1 id="studio-title">对话</h1><p id="studio-blurb">发送消息并继续追问。</p></div><a class="button secondary" href="#connections">配置服务</a></div>
