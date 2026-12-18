@@ -18,6 +18,11 @@ func webHandler(host string, initial config) (http.Handler, error) {
 	if err != nil {
 		return nil, err
 	}
+	clientKey, err := newGatewayKey()
+	if err != nil {
+		return nil, err
+	}
+	agents := newAgentConnections(clientKey)
 	home, err := webAssets.ReadFile("web-index.html")
 	if err != nil {
 		return nil, err
@@ -44,6 +49,10 @@ func webHandler(host string, initial config) (http.Handler, error) {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Host != host || r.URL.IsAbs() || r.URL.RawPath != "" {
 			failure(w, http.StatusForbidden, "local_address_required")
+			return
+		}
+		if strings.HasPrefix(r.URL.Path, "/providers/") {
+			agents.forward(w, r)
 			return
 		}
 		if strings.HasPrefix(r.URL.Path, "/v1/") || r.URL.Path == "/healthz" {
@@ -84,6 +93,20 @@ func webHandler(host string, initial config) (http.Handler, error) {
 			(r.Header.Get("Sec-Fetch-Site") != "" && r.Header.Get("Sec-Fetch-Site") != "same-origin") ||
 			subtle.ConstantTimeCompare([]byte(r.Header.Get("X-GenFuse-Panel")), []byte(token)) != 1 {
 			failure(w, 403, "invalid_panel_session")
+			return
+		}
+		if r.URL.Path == "/panel/client-connections" || r.URL.Path == "/panel/client-key" {
+			agents.settings(w, r)
+			return
+		}
+		if r.URL.Path == "/panel/client-models" && r.Method == http.MethodGet {
+			id := r.URL.Query().Get("id")
+			req := r.Clone(r.Context())
+			req.URL.RawQuery = ""
+			req.URL.Path = "/providers/" + id + "/v1/models"
+			req.Header.Set("Authorization", "Bearer "+clientKey)
+			req.Header.Del("X-Api-Key")
+			agents.forward(w, req)
 			return
 		}
 		if r.URL.Path == "/panel/model-aliases" {

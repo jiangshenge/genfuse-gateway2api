@@ -72,7 +72,9 @@ func failure(w http.ResponseWriter, status int, code string) {
 	_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{"message": code, "type": "gateway_error", "code": code}})
 }
 
-func proxy(up *upstream) http.Handler {
+func proxy(up *upstream) http.Handler { return proxyWithProtocol(up, "openai") }
+
+func proxyWithProtocol(up *upstream, protocol string) http.Handler {
 	if up == nil {
 		return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { failure(w, 503, "upstream_not_configured") })
 	}
@@ -89,7 +91,19 @@ func proxy(up *upstream) http.Handler {
 					p.Out.Header.Add(h, value)
 				}
 			}
-			p.Out.Header.Set("Authorization", "Bearer "+up.key)
+			if protocol == "anthropic" {
+				p.Out.Header.Set("X-Api-Key", up.key)
+				for _, h := range []string{"Anthropic-Version", "Anthropic-Beta"} {
+					for _, v := range p.In.Header.Values(h) {
+						p.Out.Header.Add(h, v)
+					}
+				}
+				if p.Out.Header.Get("Anthropic-Version") == "" {
+					p.Out.Header.Set("Anthropic-Version", "2023-06-01")
+				}
+			} else {
+				p.Out.Header.Set("Authorization", "Bearer "+up.key)
+			}
 		},
 		ModifyResponse: func(r *http.Response) error {
 			r.Header.Del("Set-Cookie")
@@ -178,7 +192,7 @@ func handlerWithAliases(c config, aliases *aliasBook) http.Handler {
 	})
 }
 
-const version = "v0.4.0-preview.2"
+const version = "v0.4.0-preview.3"
 
 func main() {
 	webMode := (len(os.Args) == 2 && os.Args[1] == "--web") ||

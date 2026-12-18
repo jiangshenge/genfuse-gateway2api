@@ -129,3 +129,20 @@ Linux 成品已通过模拟上游联调；Windows x64 成品按发布说明中�
 打开「模型管理 → 自定义模型」。输入对外模型名（如 `my-chat`）、现有上游模型 ID 和使用场景，保存后可在工作台下拉提示里选择，也可在外部兼容 API 请求中将 `model` 填成该名称。该映射同时适用于 JSON 和 multipart 请求，继续使用当前配置的主服务或视频服务。它不会下载或训练模型，也不要求上游提供列表接口。工具刷新页面后仍可见，重启进程会清除；上游 `GET /v1/models` 列表仍保持原样。再次保存同名同场景会更新映射。
 
 Windows 和 Ubuntu 预览包均在网页左上角显示同一个程序版本号。
+
+## Agent 客户端接入（v0.4.0-preview.3）
+
+从网页的「客户端接入」保存你自己有权使用的**官方 API Key**。内置 OpenAI、Claude、DeepSeek、Kimi、Gemini、Grok、MiniMax、豆包/火山方舟、智谱 GLM。每家独立配置，可同时连接；不要把网页会员 Cookie 或第三方密钥填进去。页面只转发到对应官方地址，连接配置和客户端密钥都仅在本次运行期间有效。
+
+1. 选服务商并保存密钥。点击「读取此服务商模型」查看上游返回的模型；若上游无模型列表，按官方文档手填支持调用的 ID。
+2. 选客户端和模型。复制生成的配置片段，合并到现有配置里。网页不扫描或覆盖任何客户端文件。
+3. 点「查看客户端密钥」，用这把临时密钥连接本地网关。它不同于服务商的密钥，也不同于原 `/v1` 路由使用的 `GATEWAY_KEY`。Codex CLI 和 OpenCode 配置使用环境变量 `GENFUSE_CLIENT_KEY`；在启动客户端的同一个终端里设置。PowerShell 用 `$env:GENFUSE_CLIENT_KEY = "<客户端密钥>"`，Bash 用 `export GENFUSE_CLIENT_KEY='<客户端密钥>'`。不要提交带密钥的配置文件。
+
+| 客户端 | 网关路径 | 要求 |
+| --- | --- | --- |
+| [Codex CLI](https://developers.openai.com/codex/config-reference/) | `/providers/<id>/v1/responses` | 上游模型实际提供 Responses；不是仅有 Chat Completions 即可。配置使用自定义 HTTP provider，不使用 WebSocket。 |
+| [Claude Code](https://code.claude.com/docs/en/llm-gateway) | `/providers/anthropic/v1/messages` | Anthropic 官方 API Key；透传原生 Messages、模型列表及消息 token 计数。 |
+| [OpenCode](https://opencode.ai/docs/providers/) | `/providers/<id>/v1/chat/completions` | 新版 OpenCode 的自定义 OpenAI 兼容 provider，上游模型需支持 Chat Completions。 |
+| [WorkBuddy](https://cloud.tencent.com/document/product/1831/134445) / 其他兼容客户端 | `/providers/<id>/v1/chat/completions` | 客户端自身须支持自定义 OpenAI 兼容模型。 |
+
+同一个本机地址承载各家独立前缀；前缀决定发往哪一家，不自动重试或换账号，不做协议转换。原 `/v1` 和视频路由保持不变。客户端接入页只生成配置片段，不安装、启动或自动控制任何客户端。已通过模拟上游验证请求和流式透传；具体模型和客户端版本请用自己的 API 账号验证。

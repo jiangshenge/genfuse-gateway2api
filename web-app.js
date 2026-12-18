@@ -14,6 +14,8 @@ const codes = {
   "missing or invalid upstream key": "请填写有效的 API Key。",
   "invalid upstream base URL": "API 地址格式不正确。",
   "upstream requires HTTPS or loopback HTTP": "API 地址需要用 HTTPS；只允许本机回环地址使用 HTTP。",
+  invalid_provider_credentials: "请填写服务商的官方 API Key。",
+  unsupported_provider_route: "这个服务商不支持所选的 API 协议。",
   invalid_model_alias: "模型名或上游 ID 格式不正确，请使用服务商支持的 ID。",
   model_alias_limit: "自定义模型已达上限。",
   invalid_model_request: "模型请求格式不正确。",
@@ -91,7 +93,7 @@ function showImages(data, target) {
   }
   if (!shown) output("图片服务返回", JSON.stringify(data, null, 2), target);
 }
-const names = {overview:"运行概览",connections:"服务连接",models:"模型管理",chat:"对话",image:"文生图",video:"视频生成",jobs:"视频任务",help:"使用说明"};
+const names = {overview:"运行概览",connections:"服务连接",agents:"客户端接入",models:"模型管理",chat:"对话",image:"文生图",video:"视频生成",jobs:"视频任务",help:"使用说明"};
 const hints = {chat:"发送消息并继续追问。",image:"用文字描述你想生成的图片。",video:"选择文生视频或图生视频。生成后可以查询和下载。"};
 const resultId = (mode = by("mode").value) => "result-" + (mode === "i2v" ? "video" : mode);
 const modelByMode = {};
@@ -141,6 +143,7 @@ function page() {
     for (const el of document.querySelectorAll("[data-result]")) el.hidden = el.id !== resultId();
     modelOptions();
   }
+  if (route !== "agents") hideAgentKey();
   previous = route;
 }
 window.addEventListener("hashchange", page);
@@ -246,6 +249,135 @@ by("provider-import").addEventListener("submit", e => {
 });
 loadProviders().catch(() => {
   by("providers").querySelector("td").textContent = "模板读取失败，请刷新页面。";
+});
+let officialConnections = [];
+const providerSelect = by("agent-provider");
+const providerForm = by("agent-provider-form");
+const agentSecret = by("agent-client-secret");
+const pickedProvider = () => officialConnections.find(x => x.id === providerSelect.value);
+const responsesProviders = new Set(["openai","kimi","doubao","grok"]);
+let revealEpoch = 0;
+function hideAgentKey() {
+  revealEpoch++;
+  agentSecret.value = "";
+  by("agent-client-secret-label").hidden = true;
+  by("agent-reveal").setAttribute("aria-expanded","false");
+  by("agent-reveal").textContent = "查看客户端密钥";
+}
+function agentSnippet() {
+  const selected = pickedProvider();
+  const usage = by("agent-usage");
+  const snippet = by("agent-snippet");
+  if (!selected) { snippet.value = ""; return; }
+  const model = by("agent-model").value.trim();
+  const origin = location.origin + "/providers/" + selected.id;
+  const endpoint = origin + "/v1";
+  const client = by("agent-client").value;
+  snippet.value = "";
+  if (client === "claude" && selected.protocol !== "anthropic") {
+    usage.textContent = "Claude Code 用 Anthropic Messages。请选择 Anthropic Claude；不把 Chat Completions 自动转换成 Messages。";
+    return;
+  }
+  if (client === "codex" && !responsesProviders.has(selected.id)) {
+    usage.textContent = "Codex CLI 需要 Responses。请选择 OpenAI、Kimi、Grok 或火山方舟，并确认所选模型支持 Responses。";
+    return;
+  }
+  if (selected.protocol === "anthropic" && client !== "claude") {
+    usage.textContent = "这组 Anthropic 配置使用原生 Messages，请切换到 Claude Code。";
+    return;
+  }
+  if (!model || !/^[A-Za-z0-9][A-Za-z0-9_.:/@+-]{0,179}$/.test(model)) {
+    usage.textContent = "请输入有权调用的官方模型 ID。部分服务商不开放模型列表，可按文档手填。";
+    return;
+  }
+  if (client === "codex") {
+    usage.textContent = "合并到 Codex CLI 的 config.toml，并在启动它的终端设置 GENFUSE_CLIENT_KEY。模型必须支持 Responses；此配置不使用 Codex 订阅登录态。";
+    snippet.value = 'model_provider = "genfuse"\nmodel = ' + JSON.stringify(model) +
+      '\n\n[model_providers.genfuse]\nname = "GenFuse"\nbase_url = ' + JSON.stringify(endpoint) +
+      '\nenv_key = "GENFUSE_CLIENT_KEY"\nwire_api = "responses"';
+  } else if (client === "claude") {
+    usage.textContent = "在 Claude Code 的 settings.json 中合并 env 字段。仅在本机将占位符换成客户端密钥，不要提交到仓库。";
+    snippet.value = JSON.stringify({env:{ANTHROPIC_BASE_URL:origin,ANTHROPIC_AUTH_TOKEN:"替换为 GenFuse 客户端密钥",ANTHROPIC_MODEL:model}},null,2);
+  } else if (client === "opencode") {
+    usage.textContent = "合并到新版 OpenCode 的 opencode.json，再在启动它的终端设置 GENFUSE_CLIENT_KEY。不要覆盖原有文件。";
+    snippet.value = JSON.stringify({$schema:"https://opencode.ai/config.json",providers:{
+      genfuse:{name:"GenFuse",env:["GENFUSE_CLIENT_KEY"],package:"@opencode/ai/providers/openai-compatible",settings:{baseURL:endpoint},models:{[model]:{name:model}}}},
+      model:"genfuse/"+model},null,2);
+  } else {
+    usage.textContent = client === "workbuddy" ? "在支持自定义模型的 WorkBuddy 版本中，打开设置 → 模型，选择自定义 OpenAI 兼容服务。API Key 用这里的客户端密钥。" : "在应用里选择 OpenAI 兼容接口，分别填写 Base URL、客户端密钥和模型 ID。";
+    snippet.value = "Base URL: "+endpoint+"\nAPI Key: GenFuse 客户端密钥（点上方按钮查看）\nModel ID: "+model;
+  }
+}
+function renderAgentProvider() {
+  const current = pickedProvider();
+  if (!current) return;
+  by("agent-upstream").textContent = current.base;
+  by("agent-provider-docs").href = current.docs;
+  by("agent-provider-status").textContent = current.connected ? "已保存密钥（尚未验证连通性）" : "未配置";
+  by("agent-fetch-models").disabled = !current.connected;
+  by("agent-disconnect").disabled = !current.connected;
+  agentSnippet();
+}
+function showOfficialConnections(data) {
+  const before = providerSelect.value;
+  officialConnections = data;
+  providerSelect.replaceChildren(...data.map(x => new Option(x.name,x.id)));
+  if (data.some(x => x.id === before)) providerSelect.value = before;
+  renderAgentProvider();
+}
+async function agentUpdate(values) {
+  const result = await api("/client-connections",json(values));
+  showOfficialConnections(result);
+}
+providerSelect.addEventListener("change", () => {
+  by("agent-provider-key").value = "";
+  by("agent-model").value = "";
+  by("agent-models").replaceChildren();
+  renderAgentProvider();
+});
+by("agent-client").addEventListener("change",agentSnippet);
+by("agent-model").addEventListener("input",agentSnippet);
+providerForm.addEventListener("submit", e => {
+  e.preventDefault();
+  void run(e.submitter || providerForm.querySelector("button"), async () => {
+    const id = providerSelect.value;
+    await agentUpdate({id,key:by("agent-provider-key").value});
+    by("agent-provider-key").value = "";
+    if (providerSelect.value === id) by("agent-models").replaceChildren();
+    status("已保存该服务商的密钥。可以读取模型检查连接。");
+  });
+});
+by("agent-disconnect").addEventListener("click", async e => {
+  try {
+    const id = providerSelect.value;
+    await agentUpdate({id,disconnect:true});
+    if (providerSelect.value === id) by("agent-models").replaceChildren();
+    status("已断开该服务商。其他服务商不受影响。");
+  } catch (err) { status(err.message,true); }
+});
+by("agent-fetch-models").addEventListener("click", () => void run(by("agent-fetch-models"), async () => {
+  const id = providerSelect.value;
+  try {
+    const d = await api("/client-models?id="+encodeURIComponent(id));
+    if (providerSelect.value !== id) return;
+    const ids = [...new Set((Array.isArray(d.data)?d.data:[]).map(x=>x?.id).filter(x=>typeof x==="string" && x.length<=180))].slice(0,250);
+    by("agent-models").replaceChildren(...ids.map(id=>new Option(id,id)));
+    status(ids.length ? "已读取 "+ids.length+" 个模型，请在模型 ID 框选择。" : "未读到模型，请按官方文档手动填写 ID。");
+  } finally { queueMicrotask(renderAgentProvider); }
+}));
+by("agent-reveal").addEventListener("click", () => void run(by("agent-reveal"), async () => {
+  if (!by("agent-client-secret-label").hidden) { hideAgentKey(); return; }
+  const epoch = revealEpoch;
+  const data = await api("/client-key",json({}));
+  if (epoch !== revealEpoch) return;
+  agentSecret.value = data.key;
+  by("agent-client-secret-label").hidden = false;
+  by("agent-reveal").setAttribute("aria-expanded","true");
+  by("agent-reveal").textContent = "隐藏客户端密钥";
+  agentSecret.select();
+}));
+api("/client-connections").then(showOfficialConnections).catch(() => {
+  by("agent-provider-status").textContent = "服务商目录读取失败，请刷新。";
 });
 let modelCatalog = null;
 const kindLabels = {chat:"对话", image:"图片", video:"视频"};
