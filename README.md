@@ -2,6 +2,8 @@
 
 MIT 许可的独立本地网关，可与 Agent2API 搭配使用。**这不是 Muse 适配器，也不是 Agent2API 的修改版**。不会读取浏览器 Cookie、复用网页登录或在上游限流/额度耗尽时换账号。网关不转换上游协议；如服务不提供同样的路径、字段和响应格式，需要单独写官方 API 适配器。没有配置的上游返回 503，不返回模拟结果。
 
+界面布局参考 [Agent2API 的公开截图](https://github.com/aimod-cc/Agent2API#-walkthrough--screenshots)，使用 GenFuse 自己的源码与品牌。
+
 ## 一个地址，一把网关密钥
 
 客户端的 OpenAI 兼容 base_url：`http://127.0.0.1:8787/v1`。请求带 `Authorization: Bearer <GATEWAY_KEY>`。
@@ -74,8 +76,8 @@ bash uninstall-ubuntu.sh
 ## Windows x64：本地网页
      
 1. 在 GitHub Releases 下载 Windows x64 ZIP，右键「全部解压」。
-2. 双击 `Start-GenFuse.cmd`（不要在压缩包预览窗口里运行）。浏览器会打开 `http://127.0.0.1:8787/`。如果没自动打开就手动输入该地址，保持启动窗口打开。
-3. 展开「连接模型服务」，用自己的上游 API 地址和官方密钥配置。试 DeepSeek 可以点「使用 DeepSeek 地址」，填密钥并点「连接主服务」，然后选对话发送消息。DeepSeek 预设不提供图片或视频。
+2. 双击 `Start-GenFuse.cmd`（不要在压缩包预览窗口里运行）。未配置 `GATEWAY_KEY` 时，也可以直接双击 `unified-gateway.exe` 打开网页。浏览器会打开 `http://127.0.0.1:8787/`。如果没自动打开就手动输入该地址，保持启动窗口打开。
+3. 从左栏打开「服务连接」，用自己的上游 API 地址和官方密钥配置。试 DeepSeek 可以点「使用 DeepSeek 地址」，填密钥并点「保存主服务」，然后打开左侧「对话」发送消息。DeepSeek 预设不提供图片或视频。
 4. 文生图需要兼容图片接口的主上游；视频需要另外配置兼容视频 API。文生视频、图生视频都走 `POST /v1/videos`，图生视频使用 multipart 的 `input_reference`。可用任务 ID 查询和下载。若上游使用不同字段或需要额外参数，需另写适配器。
 
 默认只监听本机，网页配置仅在程序运行期间保存在内存中。关闭启动窗口即停止。不会把密钥写进浏览器存储或磁盘。请勿把设置页暴露到公网。在终端用 `Start-GenFuse.cmd --setup` 可切回旧版控制台向导；已设置环境变量的 API 客户端可继续直连。可直接执行 `unified-gateway.exe --web` 打开网页模式。Windows 二进制未签名；可核对压缩包 SHA-256，也可自行编译。

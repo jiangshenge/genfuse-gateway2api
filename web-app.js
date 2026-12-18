@@ -35,27 +35,38 @@ async function api(path, init = {}, kind) {
 }
 const json = data => ({method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(data)});
 const showConnections = cfg => {
-  by("connections").textContent = "主服务：" + (cfg.primary ? "已配置" : "未配置") + " · 视频：" + (cfg.video ? "已配置" : "未配置");
-  if (!cfg.primary && !cfg.video) by("settings").open = true;
+  let count = 0;
+  for (const key of ["primary","video"]) {
+    const value = cfg[key] ? "已配置" : "未配置";
+    if (cfg[key]) count++;
+    by(key + "-card").textContent = value;
+    by(key + "-pill").textContent = value;
+    by(key + "-pill").classList.toggle("good", cfg[key]);
+  }
+  by("connections").textContent = count + " / 2 已配置";
+  by("connection-summary").textContent = count + " 个服务已配置";
+  by("connection-summary").classList.toggle("good",count > 0);
 };
 const run = async (button, task) => {
   button.disabled = true;
   try { await task(); } catch (e) { status(e.message || "请求失败。", true); }
   finally { button.disabled = false; }
 };
-function resetOutput() {
-  for (const url of outputURLs) URL.revokeObjectURL(url);
-  outputURLs = [];
-  by("output").replaceChildren();
+function resetOutput(target = resultId()) {
+  if (target === "job-output") {
+    for (const url of outputURLs) URL.revokeObjectURL(url);
+    outputURLs = [];
+  }
+  by(target).replaceChildren();
 }
-function output(label, value) {
+function output(label, value, target = resultId()) {
   const title = document.createElement("strong");
   const p = document.createElement("pre");
   title.textContent = label;
   p.textContent = value;
-  by("output").append(title, p);
+  by(target).append(title, p);
 }
-function showImages(data) {
+function showImages(data, target) {
   let shown = 0;
   for (const item of Array.isArray(data?.data) ? data.data.slice(0, 8) : []) {
     let src;
@@ -67,25 +78,93 @@ function showImages(data) {
     const img = document.createElement("img");
     img.alt = "生成的图片";
     img.src = src;
-    by("output").append(img);
+    by(target).append(img);
     shown++;
   }
-  if (!shown) output("图片服务返回", JSON.stringify(data, null, 2));
+  if (!shown) output("图片服务返回", JSON.stringify(data, null, 2), target);
 }
+const names = {overview:"运行概览",connections:"服务连接",models:"模型管理",chat:"对话",image:"文生图",video:"视频生成",jobs:"视频任务",help:"使用说明"};
+const hints = {chat:"发送消息并继续追问。",image:"用文字描述你想生成的图片。",video:"选择文生视频或图生视频。生成后可以查询和下载。"};
+const resultId = (mode = by("mode").value) => "result-" + (mode === "i2v" ? "video" : mode);
+const modelByMode = {};
+let previous = "";
+let preferredChat = "";
 function modelOptions() {
-  by("list").hidden = !["chat","image"].includes(by("mode").value);
-  by("clear").hidden = by("mode").value !== "chat";
-  by("ref-label").hidden = by("mode").value !== "i2v";
-  by("ref-file").required = by("mode").value === "i2v";
-  by("model").placeholder = by("mode").value === "chat" ? "例如 deepseek-chat" : "填写上游支持的模型 ID";
+  const mode = by("mode").value;
+  by("list").hidden = !["chat","image"].includes(mode);
+  by("clear").hidden = mode !== "chat";
+  by("ref-label").hidden = mode !== "i2v";
+  by("ref-file").required = mode === "i2v";
+  by("model").placeholder = mode === "chat" ? "例如 deepseek-chat" : "填写上游支持的模型 ID";
 }
-by("mode").addEventListener("change", () => { by("model").value = ""; by("model-ids").replaceChildren(); modelOptions(); });
+function page() {
+  const hash = location.hash.slice(1);
+  const route = Object.hasOwn(names, hash) ? hash : "overview";
+  const view = Object.hasOwn(hints, route) ? "studio" : route;
+  by("crumb").textContent = names[route];
+  for (const el of document.querySelectorAll("[data-page]")) el.hidden = el.dataset.page !== view;
+  for (const el of document.querySelectorAll("[data-nav]")) {
+    if (el.dataset.nav === route) el.setAttribute("aria-current", "page");
+    else el.removeAttribute("aria-current");
+  }
+  if (view === "studio") {
+    by("studio-title").textContent = names[route];
+    by("studio-blurb").textContent = hints[route];
+    by("mode-label").hidden = route !== "video";
+    for (const opt of by("mode").options) opt.hidden = route === "video" && !["video","i2v"].includes(opt.value);
+    by("jump-jobs").hidden = route !== "video";
+    if (route !== previous) {
+      modelByMode[by("mode").value] = by("model").value;
+      const mode = route === "video" && ["video","i2v"].includes(by("mode").value) ? by("mode").value : route;
+      by("mode").value = mode;
+      by("model").value = (route === "chat" && preferredChat) || modelByMode[mode] || "";
+      if (route === "chat") preferredChat = "";
+    }
+    for (const el of document.querySelectorAll("[data-result]")) el.hidden = el.id !== resultId();
+    modelOptions();
+  }
+  previous = route;
+}
+window.addEventListener("hashchange", page);
+by("base-address").textContent = location.origin + "/v1";
+const themeKey = "genfuse-theme";
+function theme(value) {
+  if (!["system","light","dark"].includes(value)) value = "system";
+  document.documentElement.dataset.theme = value;
+  for (const btn of document.querySelectorAll("[data-theme-choice]")) btn.setAttribute("aria-pressed", btn.dataset.themeChoice === value);
+}
+let savedTheme = "system";
+try { savedTheme = localStorage.getItem(themeKey) || savedTheme; } catch {}
+theme(savedTheme);
+for (const btn of document.querySelectorAll("[data-theme-choice]")) btn.addEventListener("click", () => {
+  theme(btn.dataset.themeChoice);
+  try { localStorage.setItem(themeKey, btn.dataset.themeChoice); } catch {}
+});
+function showConfig(service) {
+  for (const btn of document.querySelectorAll("[data-config]")) {
+    const on = service === btn.dataset.config;
+    btn.setAttribute("aria-expanded", on);
+    by("config-" + btn.dataset.config).hidden = !on;
+  }
+}
+for (const btn of document.querySelectorAll("[data-config]")) btn.addEventListener("click", () => {
+  const service = btn.dataset.config;
+  const on = btn.getAttribute("aria-expanded") !== "true";
+  showConfig(on ? service : "");
+  if (on) by("config-" + service).elements.base.focus();
+});
+for (const b of document.querySelectorAll(".close-config")) b.addEventListener("click", () => {
+  const service = b.closest("form").dataset.service;
+  showConfig("");
+  document.querySelector('[data-config="' + service + '"]').focus();
+});
+by("mode").addEventListener("change", () => { modelOptions(); });
 by("clear").addEventListener("click", () => { history = []; resetOutput(); status("对话已清空。"); });
 for (const form of document.querySelectorAll("form.config")) {
   const preset = form.querySelector(".preset");
   if (preset) preset.addEventListener("click", () => {
     form.elements.base.value = "https://api.deepseek.com";
-    if (by("mode").value === "chat") by("model").value = "deepseek-chat";
+    preferredChat = "deepseek-chat";
     form.elements.key.focus();
   });
   form.addEventListener("submit", e => {
@@ -93,6 +172,7 @@ for (const form of document.querySelectorAll("form.config")) {
     void run(e.submitter || form.querySelector("button"), async () => {
       const cfg = await api("/settings", json({service:form.dataset.service, base:form.elements.base.value, key:form.elements.key.value}));
       form.elements.key.value = "";
+      if (form.dataset.service === "primary") { history = []; resetOutput("result-chat"); modelRows(null); by("model-ids").replaceChildren(); }
       showConnections(cfg);
       status("配置已应用。可以发送请求测试模型。");
     });
@@ -101,23 +181,52 @@ for (const form of document.querySelectorAll("form.config")) {
   disconnect.addEventListener("click", () => void run(disconnect, async () => {
     const cfg = await api("/settings", json({service:form.dataset.service, base:"", key:""}));
     form.reset();
+    if (form.dataset.service === "primary") { history = []; resetOutput("result-chat"); modelRows(null); by("model-ids").replaceChildren(); }
     showConnections(cfg);
     status("已断开该服务。");
   }));
 }
-by("list").addEventListener("click", () => void run(by("list"), async () => {
+let modelCatalog = null;
+function modelRows(ids) {
+  modelCatalog = ids;
+  const rows = by("model-rows");
+  rows.replaceChildren();
+  const filter = by("model-search").value.trim().toLowerCase();
+  const found = (ids || []).filter(id => id.toLowerCase().includes(filter));
+  if (!found.length) {
+    const td = rows.insertRow().insertCell();
+    td.colSpan = 2; td.className = "empty";
+    td.textContent = ids === null ? "点击「刷新模型」读取列表。" : "没有匹配模型。";
+  }
+  for (const id of found) {
+    const tr = rows.insertRow();
+    const code = document.createElement("code");
+    code.textContent = id;
+    tr.insertCell().append(code);
+    const btn = document.createElement("button");
+    btn.type = "button"; btn.className = "secondary"; btn.textContent = "用于对话";
+    btn.addEventListener("click", () => { preferredChat = id; location.hash = "chat"; });
+    tr.insertCell().append(btn);
+  }
+}
+async function fetchModels(autoFill) {
   const d = await api("/v1/models");
   by("model-ids").replaceChildren();
-  const ids = (Array.isArray(d.data) ? d.data : []).map(x => x?.id).filter(x => typeof x === "string").slice(0, 300);
+  const ids = [...new Set((Array.isArray(d.data) ? d.data : []).map(x => x?.id).filter(x => typeof x === "string" && x.length <= 256))].slice(0,300);
   for (const id of ids) by("model-ids").append(new Option(id, id));
-  if (!by("model").value && ids.length) by("model").value = ids[0];
-  status(ids.length ? "已读取 " + ids.length + " 个模型，可在模型输入框选择。" : "没有读到模型列表，请手动填写模型 ID。");
-}));
+  modelRows(ids);
+  if (autoFill && !by("model").value && ids.length) by("model").value = ids[0];
+  status(ids.length ? "已读取 " + ids.length + " 个模型。" : "没有读到模型列表，请手动填写模型 ID。");
+}
+by("model-search").addEventListener("input", () => modelRows(modelCatalog));
+by("list").addEventListener("click", () => void run(by("list"), () => fetchModels(true)));
+by("refresh-models").addEventListener("click", () => void run(by("refresh-models"), () => fetchModels(false)));
 const validId = id => /^[A-Za-z0-9_-]{1,128}$/.test(id);
 by("generate").addEventListener("submit", e => {
   e.preventDefault();
   void run(by("submit"), async () => {
     const mode = by("mode").value;
+    const target = resultId(mode);
     const model = by("model").value.trim();
     const prompt = by("prompt").value.trim();
     if (!model || !prompt) throw new Error("请填写模型和提示词。");
@@ -128,13 +237,13 @@ by("generate").addEventListener("submit", e => {
       const msg = d.choices?.[0]?.message?.content;
       if (typeof msg !== "string") throw new Error("对话接口未返回文本内容。");
       history = [...messages, {role:"assistant", content:msg}].slice(-40);
-      resetOutput();
-      for (const x of history) output(x.role === "user" ? "你" : "助手", x.content);
+      resetOutput(target);
+      for (const x of history) output(x.role === "user" ? "你" : "助手", x.content, target);
       if (by("prompt").value.trim() === prompt) by("prompt").value = "";
       status("已收到回复。");
     } else if (mode === "image") {
       const d = await api("/v1/images/generations", json({model,prompt}));
-      resetOutput(); showImages(d); status("已收到图片结果。");
+      resetOutput(target); showImages(d, target); status("已收到图片结果。");
     } else {
       let init;
       if (mode === "i2v") {
@@ -147,8 +256,8 @@ by("generate").addEventListener("submit", e => {
         init = json({model,prompt});
       }
       const d = await api("/v1/videos", init);
-      if (typeof d.id === "string" && validId(d.id)) { by("job-id").value = d.id; document.querySelector(".jobs").open = true; }
-      resetOutput(); output("视频任务", JSON.stringify(d, null, 2));
+      if (typeof d.id === "string" && validId(d.id)) { by("job-id").value = d.id; }
+      resetOutput(target); output("视频任务", JSON.stringify(d, null, 2), target);
       status("任务已提交。可在下方查看状态，完成后下载。");
     }
   });
@@ -159,7 +268,7 @@ by("job").addEventListener("submit", e => {
     const id = by("job-id").value.trim();
     if (!validId(id)) throw new Error("请填写有效任务 ID。");
     const data = await api("/v1/videos/" + id);
-    resetOutput(); output("视频状态", JSON.stringify(data, null, 2)); status("状态已更新。");
+    resetOutput("job-output"); output("视频状态", JSON.stringify(data, null, 2), "job-output"); status("状态已更新。");
   });
 });
 by("download").addEventListener("click", () => void run(by("download"), async () => {
@@ -168,12 +277,12 @@ by("download").addEventListener("click", () => void run(by("download"), async ()
   status("正在读取视频…");
   const blob = await api("/v1/videos/" + id + "/content", {}, "video");
   const url = URL.createObjectURL(blob);
-  resetOutput(); outputURLs.push(url);
+  resetOutput("job-output"); outputURLs.push(url);
   const a = document.createElement("a");
   a.href = url; a.download = id + (blob.type === "video/webm" ? ".webm" : ".mp4");
-  a.textContent = "保存视频文件"; by("output").append(a); a.click();
+  a.textContent = "保存视频文件"; by("job-output").append(a); a.click();
   status("视频已准备好。");
 }));
-modelOptions();
-api("/settings").then(cfg => { showConnections(cfg); by("local").textContent = "本地服务运行中"; })
-.catch(e => { by("local").textContent = "无法连接"; status(e.message, true); });
+page();
+api("/settings").then(cfg => { showConnections(cfg); by("local").textContent = "网关运行中"; by("gateway-card").textContent = "运行中"; })
+.catch(e => { by("local").textContent = "无法连接"; by("gateway-card").textContent = "连接失败"; by("local").parentElement.classList.add("offline"); status(e.message, true); });

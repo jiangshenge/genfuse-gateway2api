@@ -160,10 +160,11 @@ func handler(c config) http.Handler {
 	})
 }
 
-const version = "v0.2.0"
+const version = "v0.3.0"
 
 func main() {
-	webMode := len(os.Args) == 2 && os.Args[1] == "--web"
+	webMode := (len(os.Args) == 2 && os.Args[1] == "--web") ||
+		(len(os.Args) == 1 && runtime.GOOS == "windows" && consoleAvailable() && os.Getenv("GATEWAY_KEY") == "")
 	interactive := !webMode && consoleAvailable() && (os.Getenv("GATEWAY_KEY") == "" || len(os.Args) == 2 && os.Args[1] == "--setup")
 	if len(os.Args) > 1 {
 		switch {
