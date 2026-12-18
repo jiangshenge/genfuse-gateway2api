@@ -99,7 +99,7 @@ function showImages(data, target) {
   }
   if (!shown) output("图片服务返回", JSON.stringify(data, null, 2), target);
 }
-const names = {overview:"运行概览",connections:"服务连接",agents:"客户端接入",models:"模型管理",chat:"对话",image:"文生图",video:"视频生成",jobs:"视频任务",help:"使用说明"};
+const names = {overview:"运行概览",connections:"服务连接",agents:"客户端接入",usage:"用量统计",models:"模型管理",chat:"对话",image:"文生图",video:"视频生成",jobs:"视频任务",help:"使用说明"};
 const hints = {chat:"发送消息并继续追问。",image:"用文字描述你想生成的图片。",video:"选择文生视频或图生视频。生成后可以查询和下载。"};
 const resultId = (mode = by("mode").value) => "result-" + (mode === "i2v" ? "video" : mode);
 const modelByMode = {};
@@ -151,6 +151,7 @@ function page() {
   }
   if (route !== "agents") hideAgentKey();
   if (route === "agents" && previous !== "agents") refreshOfficialConnections();
+  if (route === "usage" && previous !== "usage") void loadUsage();
   previous = route;
 }
 window.addEventListener("hashchange", page);
@@ -262,7 +263,6 @@ const providerSelect = by("agent-provider");
 const providerForm = by("agent-provider-form");
 const agentSecret = by("agent-client-secret");
 const pickedProvider = () => officialConnections.find(x => x.id === providerSelect.value);
-const responsesProviders = new Set(["openai","kimi","doubao","grok"]);
 let revealEpoch = 0;
 function hideAgentKey() {
   revealEpoch++;
@@ -285,7 +285,7 @@ function agentSnippet() {
     usage.textContent = "Claude Code 用 Anthropic Messages。请选择 Anthropic Messages 供应商；不把 Chat Completions 自动转换成 Messages。";
     return;
   }
-  if (client === "codex" && !(responsesProviders.has(selected.id) || selected.protocol === "openai" && selected.custom && selected.responses)) {
+  if (client === "codex" && !(selected.protocol === "openai" && selected.responses)) {
     usage.textContent = "Codex CLI 需要 Responses。请选择明确支持 Responses 的供应商和模型。";
     return;
   }
@@ -323,7 +323,9 @@ function renderAgentProvider() {
   docs.hidden = !current.docs;
   if (current.docs) docs.href = current.docs; else docs.removeAttribute("href");
   by("custom-edit").hidden = by("custom-delete").hidden = !current.custom;
-  by("agent-provider-status").textContent = current.connected ? "已保存密钥（尚未验证连通性）" : "未配置";
+  by("agent-provider-status").textContent = current.connected ? "已配置（尚未验证连通性）" : "未配置";
+  by("agent-provider-key").required = !current.optionalKey;
+  by("agent-main-key-label").textContent = current.optionalKey ? "本地服务 API Key（未开启认证可留空）" : "主账号 API Key";
   by("agent-fetch-models").disabled = !current.connected;
   by("agent-disconnect").disabled = !current.connected;
   by("agent-pool-status").textContent = current.backup ? "已配置备用 · 本次运行尝试切换 " + current.switches + " 次" : "未配置备用账号。";
@@ -332,7 +334,13 @@ function renderAgentProvider() {
 function showOfficialConnections(data) {
   const before = providerSelect.value;
   officialConnections = data;
-  providerSelect.replaceChildren(...data.map(x => new Option(x.name,x.id)));
+  const groups = [false,true].map(custom => {
+    const group = document.createElement("optgroup");
+    group.label = custom ? "我的自定义供应商" : "内置供应商";
+    group.append(...data.filter(x=>Boolean(x.custom)===custom).map(x=>new Option(x.name,x.id)));
+    return group;
+  });
+  providerSelect.replaceChildren(...groups.filter(g=>g.children.length));
   if (data.some(x => x.id === before)) providerSelect.value = before;
   renderAgentProvider();
 }
@@ -452,6 +460,57 @@ function refreshOfficialConnections() {
     by("agent-provider-status").textContent = "服务商目录读取失败，请刷新。";
   });
 }
+let usagePending = false;
+const usageNumber = new Intl.NumberFormat("zh-CN");
+async function loadUsage() {
+  if (usagePending) return;
+  usagePending = true;
+  try {
+    const data = await api("/usage");
+    const t = data.totals;
+    const fmt = n => usageNumber.format(n);
+    by("usage-calls").textContent = fmt(t.calls);
+    by("usage-failed").textContent = fmt(t.failed) + " 次失败";
+    by("usage-total").textContent = t.reported ? fmt(t.total) : "—";
+    by("usage-split").textContent = t.reported ? "输入 "+(t.input_reported?fmt(t.input):"—")+" / 输出 "+(t.output_reported?fmt(t.output):"—") : "尚无上游用量回报";
+    by("usage-missing").textContent = fmt(t.missing);
+    by("usage-storage").textContent = data.save_error ? "用量无法保存，本次仍可查看" : data.persistent ? "累计用量 · 本机保存" : "本次运行";
+    const table = by("usage-rows");
+    table.replaceChildren();
+    for (const x of data.providers) {
+      const row = table.insertRow();
+      for (const y of [x.name,fmt(x.calls),fmt(x.failed),x.input_reported?fmt(x.input):"—",x.output_reported?fmt(x.output):"—",x.reported?fmt(x.total):"—",fmt(x.reported),fmt(x.missing)]) row.insertCell().textContent = y;
+    }
+    if (!table.rows.length) {
+      const cell=table.insertRow().insertCell();
+      cell.colSpan=8;cell.className="empty";cell.textContent="还没有转发调用";
+    }
+  } catch (e) { by("usage-storage").textContent = e.message; }
+  finally { usagePending = false; }
+}
+by("usage-refresh").addEventListener("click", () => void run(by("usage-refresh"),loadUsage));
+setInterval(() => {if (!document.hidden && location.hash==="#usage") void loadUsage();},5000);
+by("preset-reference").addEventListener("toggle", async e => {
+  if (!e.currentTarget.open || e.currentTarget.dataset.loaded) return;
+  const details=e.currentTarget;
+  const table=by("preset-reference-rows");
+  try {
+    const list=await api("/provider-reference");
+    table.replaceChildren();
+    for (const p of list) {
+      const row=table.insertRow();
+      const title=row.insertCell();
+      if (p.docs?.startsWith("https://")) {
+        const a=document.createElement("a");a.href=p.docs;a.rel="noreferrer";a.target="_blank";a.textContent=p.name;title.append(a);
+      } else title.textContent=p.name;
+      row.insertCell().textContent=p.note;
+    }
+    details.dataset.loaded="true";
+  } catch (e) {
+    table.replaceChildren();
+    const cell=table.insertRow().insertCell();cell.colSpan=2;cell.textContent=e.message;
+  }
+});
 let modelCatalog = null;
 const kindLabels = {chat:"对话", image:"图片", video:"视频"};
 const aliasForm = by("alias-form");

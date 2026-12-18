@@ -83,7 +83,7 @@ func proxyWithTransport(up *upstream, protocol string, rt http.RoundTripper) htt
 	if up == nil {
 		return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { failure(w, 503, "upstream_not_configured") })
 	}
-	return &httputil.ReverseProxy{
+	return observeProxy(&httputil.ReverseProxy{
 		Transport: rt, FlushInterval: -1, ErrorLog: log.New(io.Discard, "", 0),
 		Rewrite: func(p *httputil.ProxyRequest) {
 			p.SetURL(up.base)
@@ -106,7 +106,7 @@ func proxyWithTransport(up *upstream, protocol string, rt http.RoundTripper) htt
 				if p.Out.Header.Get("Anthropic-Version") == "" {
 					p.Out.Header.Set("Anthropic-Version", "2023-06-01")
 				}
-			} else {
+			} else if up.key != "" {
 				p.Out.Header.Set("Authorization", "Bearer "+up.key)
 			}
 		},
@@ -123,10 +123,11 @@ func proxyWithTransport(up *upstream, protocol string, rt http.RoundTripper) htt
 			r.Header.Del("Alt-Svc")
 			r.Header.Del("Location")
 			r.Header.Set("Cache-Control", "no-store")
+			usageResponse(r, protocol)
 			return nil
 		},
 		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, _ error) { failure(w, 502, "upstream_unavailable") },
-	}
+	})
 }
 
 func handler(c config) http.Handler { return handlerWithAliases(c, nil) }
@@ -193,11 +194,14 @@ func handlerWithAliases(c config, aliases *aliasBook) http.Handler {
 				return
 			}
 		}
+		if src, ok := r.Context().Value(usageContextKey{}).(usageSource); ok && (r.URL.Path == "/v1/videos" || videoJob.MatchString(r.URL.Path)) {
+			r = usageSourceRequest(r, src.ledger, "default-video")
+		}
 		target.ServeHTTP(w, r)
 	})
 }
 
-const version = "v0.4.0-preview.5"
+const version = "v0.4.0-preview.6"
 
 func main() {
 	webMode := (len(os.Args) == 2 && os.Args[1] == "--web") ||

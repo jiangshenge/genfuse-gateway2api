@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 )
@@ -30,6 +31,12 @@ func webHandlerWithProfiles(host string, initial config, customPath string) (htt
 	if err := agents.loadCustom(customPath, host); err != nil {
 		return nil, err
 	}
+	var usagePath string
+	if customPath != "" {
+		usagePath = filepath.Join(filepath.Dir(customPath), "usage.json")
+	}
+	ledger := newUsage(usagePath)
+	agents.ledger = ledger
 	home, err := webAssets.ReadFile("web-index.html")
 	if err != nil {
 		return nil, err
@@ -63,7 +70,7 @@ func webHandlerWithProfiles(host string, initial config, customPath string) (htt
 			return
 		}
 		if strings.HasPrefix(r.URL.Path, "/v1/") || r.URL.Path == "/healthz" {
-			current.Load().api.ServeHTTP(w, r)
+			current.Load().api.ServeHTTP(w, usageSourceRequest(r, ledger, "default-primary"))
 			return
 		}
 		h := w.Header()
@@ -100,6 +107,35 @@ func webHandlerWithProfiles(host string, initial config, customPath string) (htt
 			(r.Header.Get("Sec-Fetch-Site") != "" && r.Header.Get("Sec-Fetch-Site") != "same-origin") ||
 			subtle.ConstantTimeCompare([]byte(r.Header.Get("X-GenFuse-Panel")), []byte(token)) != 1 {
 			failure(w, 403, "invalid_panel_session")
+			return
+		}
+		if r.URL.Path == "/panel/usage" {
+			ledger.list(w, r, func(id string) string {
+				switch id {
+				case "default-primary":
+					return "主服务（/v1）"
+				case "default-video":
+					return "视频服务（/v1）"
+				case "other":
+					return "其他历史供应商"
+				}
+				agents.mu.RLock()
+				p, ok := agents.lookupLocked(id)
+				agents.mu.RUnlock()
+				if ok {
+					return p.Name
+				}
+				return id
+			})
+			return
+		}
+		if r.URL.Path == "/panel/provider-reference" {
+			if r.Method != http.MethodGet {
+				failure(w, 405, "method_not_allowed")
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(otherProviderReferences)
 			return
 		}
 		if r.URL.Path == "/panel/custom-client-providers" {
@@ -194,6 +230,6 @@ func webHandlerWithProfiles(host string, initial config, customPath string) (htt
 		r = r.Clone(r.Context())
 		r.URL.Path = target
 		r.Header.Set("Authorization", "Bearer "+snapshot.cfg.key)
-		snapshot.api.ServeHTTP(w, r)
+		snapshot.api.ServeHTTP(w, usageSourceRequest(r, ledger, "default-primary"))
 	}), nil
 }

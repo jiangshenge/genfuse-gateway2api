@@ -41,9 +41,15 @@ func validCustom(p customProvider, localHost string) bool {
 	if err != nil || up == nil {
 		return false
 	}
-	_, port, _ := net.SplitHostPort(localHost)
-	return !(strings.EqualFold(up.base.Host, localHost) ||
-		port != "" && up.base.Port() == port && (loopback(up.base.Hostname()) || strings.EqualFold(up.base.Hostname(), "localhost")))
+	return !isOwnProvider(up.base.Host, up.base.Hostname(), up.base.Port(), localHost)
+}
+func isOwnProvider(host, hostname, port, localHost string) bool {
+	if localHost == "" {
+		return false
+	}
+	_, localPort, _ := net.SplitHostPort(localHost)
+	return strings.EqualFold(host, localHost) ||
+		localPort != "" && port == localPort && (loopback(hostname) || strings.EqualFold(hostname, "localhost"))
 }
 
 func (a *agentConnections) loadCustom(path, host string) error {

@@ -43,10 +43,11 @@ type agentConnections struct {
 	catalog               []officialProvider
 	custom                map[string]customProvider
 	customPath, localHost string
+	ledger                *usageLedger
 }
 
 func newAgentConnections(key string) *agentConnections {
-	return &agentConnections{key: key, credentials: make(map[string]providerConnection), catalog: officialProviders, custom: make(map[string]customProvider)}
+	return &agentConnections{key: key, credentials: make(map[string]providerConnection), catalog: append(append([]officialProvider(nil), officialProviders...), extraProviderPresets...), custom: make(map[string]customProvider)}
 }
 func (a *agentConnections) lookupLocked(id string) (officialProvider, bool) {
 	for _, p := range a.catalog {
@@ -106,14 +107,22 @@ func (a *agentConnections) settings(w http.ResponseWriter, r *http.Request) {
 		}
 		var conn providerConnection
 		if !in.Disconnect {
-			up, err := readUpstream(p.Base, strings.TrimSpace(in.Key))
-			if err != nil || up == nil {
+			keyValue := strings.TrimSpace(in.Key)
+			skipAuth := keyValue == "" && optionalLocalKeys[p.ID]
+			if skipAuth {
+				keyValue = "genfuse-local-no-key"
+			}
+			up, err := readUpstream(p.Base, keyValue)
+			if err != nil || up == nil || isOwnProvider(up.base.Host, up.base.Hostname(), up.base.Port(), a.localHost) {
 				failure(w, 400, "invalid_provider_credentials")
 				return
 			}
+			if skipAuth {
+				up.key = ""
+			}
 			key := strings.TrimSpace(in.BackupKey)
 			if key != "" {
-				if !in.AuthorizeBackup || key == up.key {
+				if skipAuth || !in.AuthorizeBackup || key == up.key {
 					failure(w, 400, "backup_authorization_required")
 					return
 				}
@@ -154,12 +163,13 @@ func (a *agentConnections) settings(w http.ResponseWriter, r *http.Request) {
 func (a *agentConnections) list(w http.ResponseWriter) {
 	type display struct {
 		officialProvider
-		Connected bool   `json:"connected"`
-		Custom    bool   `json:"custom"`
-		Responses bool   `json:"responses"`
-		NameRaw   string `json:"nameRaw,omitempty"`
-		Backup    bool   `json:"backup"`
-		Switches  uint64 `json:"switches"`
+		Connected   bool   `json:"connected"`
+		Custom      bool   `json:"custom"`
+		Responses   bool   `json:"responses"`
+		OptionalKey bool   `json:"optionalKey"`
+		NameRaw     string `json:"nameRaw,omitempty"`
+		Backup      bool   `json:"backup"`
+		Switches    uint64 `json:"switches"`
 	}
 	out := make([]display, 0, len(a.catalog))
 	a.mu.RLock()
@@ -169,10 +179,10 @@ func (a *agentConnections) list(w http.ResponseWriter) {
 		if conn.standby != nil {
 			count = conn.standby.switches.Load()
 		}
-		out = append(out, display{officialProvider: p, Connected: conn.handler != nil, Custom: raw != "", Responses: responses, NameRaw: raw, Backup: conn.standby != nil, Switches: count})
+		out = append(out, display{officialProvider: p, Connected: conn.handler != nil, Custom: raw != "", Responses: responses, OptionalKey: optionalLocalKeys[p.ID], NameRaw: raw, Backup: conn.standby != nil, Switches: count})
 	}
 	for _, p := range a.catalog {
-		appendRow(p, "", false)
+		appendRow(p, "", documentedResponses[p.ID])
 	}
 	ids := make([]string, 0, len(a.custom))
 	for id := range a.custom {
@@ -227,7 +237,7 @@ func (a *agentConnections) forward(w http.ResponseWriter, r *http.Request) {
 			failure(w, 404, "unsupported_provider_route")
 			return
 		}
-	case "v1/chat/completions", "v1/responses", "v1/images/generations", "v1/images/edits":
+	case "v1/chat/completions", "v1/embeddings", "v1/responses", "v1/images/generations", "v1/images/edits":
 		if p.Protocol != "openai" {
 			failure(w, 404, "unsupported_provider_route")
 			return
@@ -255,5 +265,5 @@ func (a *agentConnections) forward(w http.ResponseWriter, r *http.Request) {
 	if local.Body != nil {
 		local.Body = http.MaxBytesReader(w, local.Body, limit)
 	}
-	h.ServeHTTP(w, local)
+	h.ServeHTTP(w, usageSourceRequest(local, a.ledger, id))
 }
