@@ -20,67 +20,39 @@ MIT 许可的独立本地网关，可与 Agent2API 搭配使用。**这不是 Mu
 
 视频可透传 JSON 或 multipart/form-data；按授权上游文档填写字段。两种视频使用同一个 POST 入口，无需换地址。主上游可配置为你自己的 Agent2API 实例（只配置有权使用的上游），视频直接发送到提供兼容视频 API 的授权服务。上游地址需包含 API 的路径前缀（如 /v1）；优先 HTTPS，本地只接受回环 IP 的 HTTP。网关默认且仅允许监听回环 IP。请勿把它直接暴露到公网。
 
-## Ubuntu x86-64
+## 快速安装（v0.4.0-preview.8）
 
-从 GitHub 的 **Releases** 下载 Ubuntu 压缩包和 `SHA256SUMS.txt`，与仓库里的 `install-ubuntu.sh` 放到同一个目录。运行：
+在 [GitHub Releases](https://github.com/jiangshenge/genfuse-gateway2api/releases) 选择有版本号的 **Windows x64 ZIP** 或 **Ubuntu x64 TAR.GZ**。两种安装包都有同一套中文网页界面。
 
-```bash
-bash install-ubuntu.sh
-```
+### Windows x64
 
-如需在安装前刷新 Ubuntu 的软件包列表，改为运行：
+1. 下载 ZIP，右键「全部解压」。
+2. 想直接用：双击 `Start-GenFuse.cmd`，不需要安装。
+3. 想装到固定位置：双击 `Install-GenFuse.cmd`。它把程序和启动脚本复制到当前用户的 `%LOCALAPPDATA%\GenFuseGateway`，然后启动。以后在资源管理器地址栏输入该路径，双击里面的 `Start-GenFuse.cmd`。更新前先关闭原启动窗口，再运行新包的安装脚本。
 
-```bash
-bash install-ubuntu.sh --update-package-index
-```
+不需要管理员权限，不修改系统 PATH。关闭启动窗口会停止网关。卸载时关闭网关后删除安装目录即可；联网服务配置和用量文件不在这个目录里。Windows 二进制未签名；可用发布页的 SHA-256 核对原始 ZIP。
 
-选项只运行 `apt-get update`，不升级系统或安装系统软件包。需要时会请求 sudo。不要用 sudo 启动整个安装脚本，否则程序会装到 root 的用户目录。
+### Ubuntu x64
 
-脚本校验压缩包后把程序安装为 `~/.local/bin/genfuse-gateway`。默认安装不需要 sudo。也可以不用脚本，直接解压运行。
-
-解压 `unified-gateway-ubuntu-x86_64.tar.gz`，进入解压后的目录。下例仅演示把已有的本地 Agent2API 当作主上游；用你自己的密钥替换输入。若没有兼容视频服务，可暂不配置 VIDEO。
+下载并解压 TAR.GZ，进入解压后的目录，运行一条命令：
 
 ```bash
-export GATEWAY_KEY="$(openssl rand -hex 32)"
-export PRIMARY_BASE_URL="http://127.0.0.1:3065/v1"
-read -rsp "Agent2API 网关密钥: " PRIMARY_API_KEY; echo
-export PRIMARY_API_KEY
-# 配置视频时也设置 VIDEO_BASE_URL 和 VIDEO_API_KEY
-./unified-gateway
+bash install-ubuntu.sh --start
 ```
 
-同一个终端里的子进程会继承这些环境变量。要在另一个终端测试认证请求，把网关密钥安全地提供给该终端或 API 客户端。
+脚本校验随包二进制，安装到当前用户的 `~/.local/bin/genfuse-gateway`（如设置了 `XDG_BIN_HOME` 则使用其路径），然后启动网关。不用另下脚本、不用 sudo，也不会更新系统。以后用 `~/.local/bin/genfuse-gateway --web` 启动。不想安装，也可直接运行解压目录里的 `./unified-gateway --web`。
 
-### Ubuntu：打开本地网页
+卸载：先停止网关，再从解压目录运行 `bash uninstall-ubuntu.sh`。脚本只移除安装的可执行程序，不清除使用数据；可先加 `--dry-run` 查看删除路径。
 
-安装后运行 `~/.local/bin/genfuse-gateway --web`；如果是直接解压，运行 `./unified-gateway --web`。此前设置的上游环境变量会作为初始配置，也可以直接在网页里配置。保持程序运行，然后打开 `http://127.0.0.1:8787/`。
+### 打开网页
 
-如果 Ubuntu 在远程服务器上，先在服务器运行上面的命令，再在自己的电脑用 PowerShell 或终端执行：
+保持程序运行，在浏览器打开 `http://127.0.0.1:8787/`。Windows 通常自动打开；没有弹出时手动输入。Ubuntu 服务器上运行后，从自己的电脑用 SSH 转发管理端口：
 
-```sh
+```bash
 ssh -N -L 127.0.0.1:8787:127.0.0.1:8787 用户名@服务器IP
 ```
 
-保持 SSH 窗口开着，在自己的电脑浏览器访问 `http://127.0.0.1:8787/`。不要在服务器防火墙放行 8787，无需为 SSH 转发单独申请 HTTPS 证书。
-
-### 卸载 Ubuntu 版
-
-先停止正在运行的网关，然后执行：
-
-```bash
-bash uninstall-ubuntu.sh
-```
-
-仅删除当前用户的安装程序，保留配置、密钥和其他文件。如果安装时设置了 `XDG_BIN_HOME`，卸载时也需使用同一个值。可先通过 `--dry-run` 查看将删除的路径。
-
-## Windows x64：本地网页
-     
-1. 在 GitHub Releases 下载 Windows x64 ZIP，右键「全部解压」。
-2. 双击 `Start-GenFuse.cmd`（不要在压缩包预览窗口里运行）。未配置 `GATEWAY_KEY` 时，也可以直接双击 `unified-gateway.exe` 打开网页。浏览器会打开 `http://127.0.0.1:8787/`。如果没自动打开就手动输入该地址，保持启动窗口打开。
-3. 从左栏打开「服务连接」，用自己的上游 API 地址和官方密钥配置。试 DeepSeek 可以点「使用 DeepSeek 地址」，填密钥并点「保存主服务」，然后打开左侧「对话」发送消息。DeepSeek 预设不提供图片或视频。
-4. 文生图需要兼容图片接口的主上游；视频需要另外配置兼容视频 API。文生视频、图生视频都走 `POST /v1/videos`，图生视频使用 multipart 的 `input_reference`。可用任务 ID 查询和下载。若上游使用不同字段或需要额外参数，需另写适配器。
-
-默认只监听本机，API Key 和工作台服务连接仅保存在内存；自定义供应商资料和用量汇总会存到本机。关闭启动窗口即停止。不会把密钥写进浏览器存储或磁盘。请勿把设置页暴露到公网。在终端用 `Start-GenFuse.cmd --setup` 可切回旧版控制台向导；已设置环境变量的 API 客户端可继续直连。可直接执行 `unified-gateway.exe --web` 打开网页模式。Windows 二进制未签名；可核对压缩包 SHA-256，也可自行编译。
+保持 SSH 窗口打开，再在自己电脑浏览器访问同一个网页地址。**不要在公网开放管理端口 8787。** 在「客户端接入」选供应商并填入授权 API Key；安装脚本不会改配置，也不安装模型或自带 API 额度。网页中输入的上游 API Key 只在本次运行期间有效。
 
 ## 源码与构建
 
