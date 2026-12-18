@@ -1,0 +1,55 @@
+[简体中文](README.md) | **English**
+
+# GenFuse Gateway
+
+GenFuse Gateway is a self-hosted API gateway for Windows and Ubuntu. It gives you one web console for configuring model providers, generating client configuration, and tracking request counts and reported token usage. The gateway keeps upstream API keys on the machine that runs it.
+
+This guide covers **v0.4.0-preview.9**. The [preview release](https://github.com/jiangshenge/genfuse-gateway2api/releases/tag/v0.4.0-preview.9) and the [preview source branch](https://github.com/jiangshenge/genfuse-gateway2api/tree/genfuse-provider-preview) are separate from the stable release.
+
+## Quick start
+
+### Windows x64
+
+1. Download the `Windows-x64.zip` asset from the preview release and choose **Extract All**.
+2. Double-click `Install-GenFuse.cmd` to install for your Windows user and launch the gateway. To run without installing, double-click `Start-GenFuse.cmd` instead.
+3. Keep the launcher window open. If the browser does not open automatically, go to `http://127.0.0.1:8787/`.
+
+The installer writes to `%LOCALAPPDATA%\GenFuseGateway`. To update, close the running gateway before launching the new installer.
+
+### Ubuntu x64
+
+Download and extract the `Ubuntu-x64.tar.gz` asset. In the extracted directory, run:
+
+```bash
+bash install-jiangshenge.sh --start
+```
+
+The installer verifies the bundled binary, installs it for your user, and starts the gateway. It needs no `sudo` and does not update system packages. Open `http://127.0.0.1:8787/` in your browser. To start it again later, run `~/.local/bin/genfuse-gateway --web` (or use your custom `XDG_BIN_HOME` path). To remove the installed binary, stop the gateway and run `bash uninstall-ubuntu.sh` from the extracted directory.
+
+### Manage an Ubuntu server remotely
+
+Keep the gateway running on the server. On your own computer, forward the management port over SSH:
+
+```bash
+ssh -N -L 127.0.0.1:8787:127.0.0.1:8787 username@server-address
+```
+
+Leave the SSH session open and visit `http://127.0.0.1:8787/` on your computer. Do not expose the management port to the public internet.
+
+## Connect a provider or client
+
+In the **Client Setup** section of the web console (`客户端接入` in the Chinese UI), choose a provider, enter an API key you are authorized to use, and select a model or enter its ID. Then generate a configuration for your client.
+
+- **Codex CLI** requires a model available through the Responses API. Chat Completions support alone is not enough.
+- **Claude Code** uses the Anthropic Messages route when the upstream supports it. **OpenCode** can use an OpenAI-compatible chat route.
+- The gateway forwards compatible chat, image, and video requests. Text-to-video and image-to-video use `POST /v1/videos`; the request format depends on the configured upstream. The gateway does not translate between incompatible protocols.
+
+Upstream API keys are not shared with clients. Keys entered in the web console are not retained after a restart. OpenAI API usage is billed separately from ChatGPT subscriptions. GenFuse does not reuse ChatGPT logins or browser cookies, and does not switch accounts to bypass usage limits.
+
+## Share on a local network
+
+The optional LAN sharing mode gives a person on the same local subnet access to a selected API, not to the admin console. Use a separate temporary key, set an expiration and request limit, and provide the session certificate only to the intended person. Do not disable certificate verification. This mode does not provide public or cross-network access.
+
+## License
+
+[MIT](LICENSE)
