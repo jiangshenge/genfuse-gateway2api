@@ -28,6 +28,7 @@
   <a data-nav="overview" href="#overview"><svg class="ico"><use href="#ic-grid"/></svg>运行概览</a>
   <a data-nav="connections" href="#connections"><svg class="ico"><use href="#ic-plug"/></svg>服务连接</a>
   <a data-nav="agents" href="#agents"><svg class="ico"><use href="#ic-plug"/></svg>客户端接入</a>
+  <a data-nav="lan" href="#lan"><svg class="ico"><use href="#ic-route"/></svg>局域网分享</a>
   <a data-nav="usage" href="#usage"><svg class="ico"><use href="#ic-list"/></svg>用量统计</a>
   <a data-nav="models" href="#models"><svg class="ico"><use href="#ic-box"/></svg>模型管理</a>
   <p>工作台</p>
@@ -128,6 +129,33 @@
      <summary>查看尚未直接接入的 Magpie 供应商</summary>
      <div class="table-wrap"><table><thead><tr><th>供应商</th><th>兼容状态</th></tr></thead><tbody id="preset-reference-rows"><tr><td colspan="2">展开读取</td></tr></tbody></table></div>
     </details>
+   </div>
+  </section>
+  <section id="page-lan" data-page="lan" hidden>
+   <div class="page-head"><div><h1>局域网分享</h1><p>让同一局域网的家人朋友使用你选定的 API。你的后台和上游 API Key 不开放。</p></div></div>
+   <div class="panel">
+    <div class="toolbar"><h2>限时 HTTPS 分享</h2><span id="lan-status" class="muted" role="status">读取中…</span></div>
+    <form id="lan-form" class="pad">
+     <div class="config-fields">
+      <label>本机局域网地址<select id="lan-ip" required></select></label>
+      <label>分享端口<input id="lan-port" type="number" min="1024" max="65535" value="8788" required></label>
+      <label>要分享的服务<select id="lan-target" required></select></label>
+      <label>有效期（分钟）<input id="lan-minutes" type="number" min="5" max="120" value="30" required></label>
+      <label>调用次数上限<input id="lan-calls" type="number" min="1" max="500" value="20" required></label>
+     </div>
+     <p class="muted">使用会计入你的上游账户。次数限制不等于金额限制。仅同网段，勿映射到公网。调整上游或退出程序会停止分享。</p>
+     <div class="actions"><button id="lan-start" type="submit" disabled>开启分享</button><button id="lan-refresh" type="button" class="secondary">刷新地址</button></div>
+    </form>
+    <div class="pad" id="lan-active" hidden>
+     <div class="config-fields">
+      <label>给朋友的 API Base URL<input id="lan-url" readonly></label>
+      <label>分享密钥（开启时显示一次）<input id="lan-key" type="password" readonly autocomplete="off"></label>
+     </div>
+     <p id="lan-summary"></p>
+     <p class="muted">朋友的客户端需要信任本次分享的证书。请用可信渠道把证书交给朋友，在客户端只为这个连接配置信任，不要关闭 HTTPS 证书校验。密钥请单独发送，只给信任的人。</p>
+     <label>证书 SHA-256 指纹<input id="lan-fingerprint" readonly></label>
+     <div class="actions"><button type="button" id="lan-copy-url" class="secondary">复制地址</button><button type="button" id="lan-copy-key" class="secondary">复制分享密钥</button><button type="button" id="lan-download-cert" class="secondary">下载分享证书</button><button type="button" id="lan-stop">停止分享</button></div>
+    </div>
    </div>
   </section>
   <section id="page-usage" data-page="usage" hidden>

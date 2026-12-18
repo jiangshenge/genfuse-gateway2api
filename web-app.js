@@ -8,6 +8,12 @@ const status = (t, error = false) => {
   by("message").classList.toggle("error", error);
 };
 const codes = {
+  invalid_lan_settings: "请选择地址、要分享的服务和正确的时长与次数。",
+  lan_address_required: "只能选择当前机器上的私有局域网 IPv4 地址。",
+  lan_target_required: "当前没有该服务连接，请先配置上游。",
+  lan_port_unavailable: "无法监听这个地址或端口，请换一个端口。",
+  lan_already_active: "已有一条分享，先停止它再开启新的。",
+  lan_start_failed: "无法生成分享证书或密钥。",
   upstream_not_configured: "还没有连接这个服务。请在上方填入 API 地址和密钥。",
   upstream_unavailable: "无法连接上游服务。请检查地址和网络。",
   invalid_panel_session: "网页会话已失效，请刷新。",
@@ -99,7 +105,7 @@ function showImages(data, target) {
   }
   if (!shown) output("图片服务返回", JSON.stringify(data, null, 2), target);
 }
-const names = {overview:"运行概览",connections:"服务连接",agents:"客户端接入",usage:"用量统计",models:"模型管理",chat:"对话",image:"文生图",video:"视频生成",jobs:"视频任务",help:"使用说明"};
+const names = {overview:"运行概览",connections:"服务连接",agents:"客户端接入",lan:"局域网分享",usage:"用量统计",models:"模型管理",chat:"对话",image:"文生图",video:"视频生成",jobs:"视频任务",help:"使用说明"};
 const hints = {chat:"发送消息并继续追问。",image:"用文字描述你想生成的图片。",video:"选择文生视频或图生视频。生成后可以查询和下载。"};
 const resultId = (mode = by("mode").value) => "result-" + (mode === "i2v" ? "video" : mode);
 const modelByMode = {};
@@ -152,6 +158,8 @@ function page() {
   if (route !== "agents") hideAgentKey();
   if (route === "agents" && previous !== "agents") refreshOfficialConnections();
   if (route === "usage" && previous !== "usage") void loadUsage();
+  if (route === "lan" && previous !== "lan") void refreshLan();
+  if (route !== "lan" && previous === "lan") forgetLanKey();
   previous = route;
 }
 window.addEventListener("hashchange", page);
@@ -460,6 +468,70 @@ function refreshOfficialConnections() {
     by("agent-provider-status").textContent = "服务商目录读取失败，请刷新。";
   });
 }
+let lanCurrent = null;
+let lanBusy = false;
+function forgetLanKey() {
+  by("lan-key").value = "";
+  by("lan-copy-key").disabled = true;
+}
+function lanChoices(select, choices) {
+  const before = select.value;
+  select.replaceChildren(...choices.map(x=>new Option(x[1],x[0])));
+  if (choices.some(x=>x[0]===before)) select.value=before;
+}
+function renderLan(data) {
+  const prior = lanCurrent;
+  lanCurrent = data.share;
+  if (!lanCurrent || !prior || prior.fingerprint!==lanCurrent.fingerprint) forgetLanKey();
+  if (data.key && location.hash === "#lan") {
+    by("lan-key").value=data.key;
+    by("lan-copy-key").disabled=false;
+  }
+  by("lan-form").hidden=Boolean(lanCurrent);
+  by("lan-active").hidden=!lanCurrent;
+  lanChoices(by("lan-ip"),data.addresses.map(x=>[x.ip,x.ip+" · "+x.interface]));
+  lanChoices(by("lan-target"),data.targets.map(x=>[x.id,x.name]));
+  by("lan-start").disabled=!(data.addresses.length && data.targets.length);
+  by("lan-status").textContent=lanCurrent?"分享进行中": !data.addresses.length?"未找到可用的私有 IPv4 地址":!data.targets.length?"请先配置要分享的上游服务":"未开启";
+  if (!lanCurrent) return;
+  by("lan-url").value=lanCurrent.base_url;
+  by("lan-fingerprint").value=lanCurrent.fingerprint;
+  by("lan-summary").textContent=lanCurrent.target+" · 剩余 "+lanCurrent.remaining+" 次 · "+new Date(lanCurrent.expires).toLocaleTimeString()+" 到期";
+}
+async function refreshLan() {
+  if (lanBusy) return;
+  lanBusy=true;
+  try {renderLan(await api("/lan"));}
+  catch (e){by("lan-status").textContent=e.message;}
+  finally {lanBusy=false;}
+}
+by("lan-form").addEventListener("submit",e=>{
+  e.preventDefault();
+  if(lanBusy)return;
+  lanBusy=true;
+  void run(by("lan-start"), async()=>{
+    try {
+      renderLan(await api("/lan",json({action:"start",ip:by("lan-ip").value,target:by("lan-target").value,port:Number(by("lan-port").value),minutes:Number(by("lan-minutes").value),calls:Number(by("lan-calls").value)})));
+      status("分享已开启。请只把地址、证书和分享密钥发给你授权的人。");
+    } finally {lanBusy=false;}
+  });
+});
+by("lan-stop").addEventListener("click",()=>void run(by("lan-stop"),async()=>{
+  if(lanBusy)return;
+  lanBusy=true;
+  try {renderLan(await api("/lan",json({action:"stop"})));status("分享已停止，旧密钥已失效。");}
+  finally {lanBusy=false;}
+}));
+by("lan-refresh").addEventListener("click",()=>void refreshLan());
+by("lan-copy-url").addEventListener("click",()=>void run(by("lan-copy-url"),async()=>{await navigator.clipboard.writeText(by("lan-url").value);status("已复制分享地址。");}));
+by("lan-copy-key").addEventListener("click",()=>void run(by("lan-copy-key"),async()=>{await navigator.clipboard.writeText(by("lan-key").value);status("已复制分享密钥。");}));
+by("lan-download-cert").addEventListener("click",()=>{
+  if(!lanCurrent)return;
+  const url=URL.createObjectURL(new Blob([lanCurrent.certificate],{type:"application/x-pem-file"}));
+  const a=document.createElement("a");a.href=url;a.download="genfuse-lan.pem";a.click();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+});
+setInterval(()=>{if(!document.hidden && location.hash==="#lan")void refreshLan();},5000);
 let usagePending = false;
 const usageNumber = new Intl.NumberFormat("zh-CN");
 async function loadUsage() {

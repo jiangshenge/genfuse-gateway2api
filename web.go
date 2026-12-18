@@ -7,7 +7,9 @@ import (
 	"io"
 	"net/http"
 	"path/filepath"
+	"sort"
 	"strings"
+	"sync"
 	"sync/atomic"
 )
 
@@ -60,6 +62,31 @@ func webHandlerWithProfiles(host string, initial config, customPath string) (htt
 	}
 	var current atomic.Pointer[state]
 	current.Store(&state{initial, handlerWithAliases(initial, aliases)})
+	lan := &lanManager{}
+	var shareConfig sync.Mutex
+	networkTargets := func() []lanTarget {
+		snapshot := current.Load()
+		out := make([]lanTarget, 0)
+		defaultRoute := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			snapshot.api.ServeHTTP(w, usageSourceRequest(r, ledger, "default-primary"))
+		})
+		if snapshot.cfg.primary != nil {
+			out = append(out, lanTarget{ID: "primary-chat", Name: "默认主服务 · 对话", secret: snapshot.cfg.key, handler: defaultRoute, mode: "openai"},
+				lanTarget{ID: "primary-image", Name: "默认主服务 · 图片", secret: snapshot.cfg.key, handler: defaultRoute, mode: "image"})
+		}
+		if snapshot.cfg.video != nil {
+			out = append(out, lanTarget{ID: "video", Name: "默认视频服务", secret: snapshot.cfg.key, handler: defaultRoute, mode: "video"})
+		}
+		agents.mu.RLock()
+		defer agents.mu.RUnlock()
+		for id, conn := range agents.credentials {
+			if p, ok := agents.lookupLocked(id); ok && conn.handler != nil {
+				out = append(out, lanTarget{ID: "provider:" + id, Name: p.Name + " · 对话", prefix: "/providers/" + id, secret: clientKey, handler: http.HandlerFunc(agents.forward), mode: p.Protocol})
+			}
+		}
+		sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+		return out
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Host != host || r.URL.IsAbs() || r.URL.RawPath != "" {
 			failure(w, http.StatusForbidden, "local_address_required")
@@ -109,6 +136,14 @@ func webHandlerWithProfiles(host string, initial config, customPath string) (htt
 			failure(w, 403, "invalid_panel_session")
 			return
 		}
+		if r.URL.Path == "/panel/lan" {
+			if r.Method == http.MethodPost {
+				shareConfig.Lock()
+				defer shareConfig.Unlock()
+			}
+			lan.dispatch(w, r, networkTargets)
+			return
+		}
 		if r.URL.Path == "/panel/usage" {
 			ledger.list(w, r, func(id string) string {
 				switch id {
@@ -139,10 +174,20 @@ func webHandlerWithProfiles(host string, initial config, customPath string) (htt
 			return
 		}
 		if r.URL.Path == "/panel/custom-client-providers" {
+			if r.Method == http.MethodPost {
+				shareConfig.Lock()
+				defer shareConfig.Unlock()
+				lan.stop()
+			}
 			agents.customSettings(w, r)
 			return
 		}
 		if r.URL.Path == "/panel/client-connections" || r.URL.Path == "/panel/client-key" {
+			if r.URL.Path == "/panel/client-connections" && r.Method == http.MethodPost {
+				shareConfig.Lock()
+				defer shareConfig.Unlock()
+				lan.stop()
+			}
 			agents.settings(w, r)
 			return
 		}
@@ -167,6 +212,9 @@ func webHandlerWithProfiles(host string, initial config, customPath string) (htt
 		snapshot := current.Load()
 		if r.URL.Path == "/panel/settings" {
 			if r.Method == http.MethodPost {
+				shareConfig.Lock()
+				defer shareConfig.Unlock()
+				lan.stop()
 				var in struct{ Service, Base, Key, Provider string }
 				dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32<<10))
 				if dec.Decode(&in) != nil || dec.Decode(new(any)) != io.EOF {
