@@ -25,6 +25,11 @@ const codes = {
   provider_already_exists: "已存在相同 ID 的模板。",
   provider_catalog_full: "模板数量已达上限。",
   provider_configuration_mismatch: "模板与配置不匹配，请重新选择。",
+  invalid_custom_provider: "检查供应商名称、ID、协议和 API 根地址。地址只接受 HTTPS 或本机回环 HTTP，不能指向网关本身。",
+  custom_provider_exists: "这个自定义供应商 ID 已存在。",
+  custom_provider_limit: "自定义供应商已达上限。",
+  custom_provider_changed: "供应商设置已变更，请刷新后重新保存密钥。",
+  custom_provider_save_failed: "无法把供应商配置写入本机，请检查系统配置目录的权限。",
   gateway_cannot_use_itself: "不能把网关自己的地址填成上游。"
 };
 async function api(path, init = {}, kind) {
@@ -277,11 +282,11 @@ function agentSnippet() {
   const client = by("agent-client").value;
   snippet.value = "";
   if (client === "claude" && selected.protocol !== "anthropic") {
-    usage.textContent = "Claude Code 用 Anthropic Messages。请选择 Anthropic Claude；不把 Chat Completions 自动转换成 Messages。";
+    usage.textContent = "Claude Code 用 Anthropic Messages。请选择 Anthropic Messages 供应商；不把 Chat Completions 自动转换成 Messages。";
     return;
   }
-  if (client === "codex" && !responsesProviders.has(selected.id)) {
-    usage.textContent = "Codex CLI 需要 Responses。请选择 OpenAI、Kimi、Grok 或火山方舟，并确认所选模型支持 Responses。";
+  if (client === "codex" && !(responsesProviders.has(selected.id) || selected.protocol === "openai" && selected.custom && selected.responses)) {
+    usage.textContent = "Codex CLI 需要 Responses。请选择明确支持 Responses 的供应商和模型。";
     return;
   }
   if (selected.protocol === "anthropic" && client !== "claude") {
@@ -289,7 +294,7 @@ function agentSnippet() {
     return;
   }
   if (!model || !/^[A-Za-z0-9][A-Za-z0-9_.:/@+-]{0,179}$/.test(model)) {
-    usage.textContent = "请输入有权调用的官方模型 ID。部分服务商不开放模型列表，可按文档手填。";
+    usage.textContent = "请输入有权调用的模型 ID。部分服务商不开放模型列表，可按文档手填。";
     return;
   }
   if (client === "codex") {
@@ -314,7 +319,10 @@ function renderAgentProvider() {
   const current = pickedProvider();
   if (!current) return;
   by("agent-upstream").textContent = current.base;
-  by("agent-provider-docs").href = current.docs;
+  const docs = by("agent-provider-docs");
+  docs.hidden = !current.docs;
+  if (current.docs) docs.href = current.docs; else docs.removeAttribute("href");
+  by("custom-edit").hidden = by("custom-delete").hidden = !current.custom;
   by("agent-provider-status").textContent = current.connected ? "已保存密钥（尚未验证连通性）" : "未配置";
   by("agent-fetch-models").disabled = !current.connected;
   by("agent-disconnect").disabled = !current.connected;
@@ -333,6 +341,7 @@ async function agentUpdate(values) {
   showOfficialConnections(result);
 }
 providerSelect.addEventListener("change", () => {
+  customForm.hidden = true;
   by("agent-provider-key").value = "";
   by("agent-backup-key").value = "";
   by("agent-backup-auth").checked = false;
@@ -346,7 +355,10 @@ providerForm.addEventListener("submit", e => {
   e.preventDefault();
   void run(e.submitter || providerForm.querySelector("button"), async () => {
     const id = providerSelect.value;
-    await agentUpdate({id,key:by("agent-provider-key").value,backupKey:by("agent-backup-key").value.trim(),authorizeBackup:by("agent-backup-auth").checked});
+    const provider = pickedProvider();
+    if (!provider) return;
+    const target = provider.custom ? {base:provider.base,protocol:provider.protocol} : {};
+    await agentUpdate({id,...target,key:by("agent-provider-key").value,backupKey:by("agent-backup-key").value.trim(),authorizeBackup:by("agent-backup-auth").checked});
     if (providerSelect.value === id) {
       by("agent-provider-key").value = "";
       by("agent-backup-key").value = "";
@@ -387,6 +399,54 @@ by("agent-reveal").addEventListener("click", () => void run(by("agent-reveal"), 
   by("agent-reveal").textContent = "隐藏客户端密钥";
   agentSecret.select();
 }));
+const customForm = by("custom-provider-form");
+function showCustomProtocol() {
+  const openai = by("custom-protocol").value === "openai";
+  by("custom-responses-label").hidden = !openai;
+  if (!openai) by("custom-responses").checked = false;
+}
+function openCustomForm(provider) {
+  customForm.reset();
+  customForm.hidden = false;
+  by("custom-provider-heading").textContent = provider ? "编辑供应商" : "添加供应商";
+  by("custom-id").readOnly = Boolean(provider);
+  if (provider) {
+    by("custom-id").value = provider.id.slice("custom-".length);
+    by("custom-name").value = provider.nameRaw;
+    by("custom-base").value = provider.base;
+    by("custom-protocol").value = provider.protocol;
+    by("custom-responses").checked = provider.responses;
+  }
+  showCustomProtocol();
+  by("custom-name").focus();
+}
+by("custom-add").addEventListener("click", () => openCustomForm(null));
+by("custom-edit").addEventListener("click", () => {const p = pickedProvider(); if (p?.custom) openCustomForm(p);});
+by("custom-cancel").addEventListener("click", () => {customForm.hidden = true; by("custom-add").focus();});
+by("custom-protocol").addEventListener("change", showCustomProtocol);
+customForm.addEventListener("submit", e => {
+  e.preventDefault();
+  void run(e.submitter || customForm.querySelector("button"), async () => {
+    const id = by("custom-id").value.trim();
+    const action = by("custom-id").readOnly ? "edit" : "add";
+    const d = await api("/custom-client-providers",json({action,id,name:by("custom-name").value,base:by("custom-base").value,protocol:by("custom-protocol").value,responses:by("custom-responses").checked}));
+    showOfficialConnections(d);
+    providerSelect.value = "custom-" + id;
+    providerSelect.dispatchEvent(new Event("change"));
+    by("agent-provider-key").focus();
+    status(pickedProvider()?.connected ? "已更新供应商。" : "已保存供应商。输入 API Key 后点击「保存此服务商」。");
+  });
+});
+by("custom-delete").addEventListener("click", () => {
+  const p = pickedProvider();
+  if (!p?.custom || !window.confirm("删除「" + p.nameRaw + "」及本次运行的密钥？")) return;
+  void run(by("custom-delete"), async () => {
+    const d = await api("/custom-client-providers",json({action:"delete",id:p.id.slice("custom-".length)}));
+    showOfficialConnections(d);
+    providerSelect.dispatchEvent(new Event("change"));
+    status("已删除该自定义供应商。");
+  });
+});
 function refreshOfficialConnections() {
   api("/client-connections").then(showOfficialConnections).catch(() => {
     by("agent-provider-status").textContent = "服务商目录读取失败，请刷新。";

@@ -14,6 +14,10 @@ import (
 var webAssets embed.FS
 
 func webHandler(host string, initial config) (http.Handler, error) {
+	return webHandlerWithProfiles(host, initial, "")
+}
+
+func webHandlerWithProfiles(host string, initial config, customPath string) (http.Handler, error) {
 	token, err := newGatewayKey()
 	if err != nil {
 		return nil, err
@@ -23,6 +27,9 @@ func webHandler(host string, initial config) (http.Handler, error) {
 		return nil, err
 	}
 	agents := newAgentConnections(clientKey)
+	if err := agents.loadCustom(customPath, host); err != nil {
+		return nil, err
+	}
 	home, err := webAssets.ReadFile("web-index.html")
 	if err != nil {
 		return nil, err
@@ -93,6 +100,10 @@ func webHandler(host string, initial config) (http.Handler, error) {
 			(r.Header.Get("Sec-Fetch-Site") != "" && r.Header.Get("Sec-Fetch-Site") != "same-origin") ||
 			subtle.ConstantTimeCompare([]byte(r.Header.Get("X-GenFuse-Panel")), []byte(token)) != 1 {
 			failure(w, 403, "invalid_panel_session")
+			return
+		}
+		if r.URL.Path == "/panel/custom-client-providers" {
+			agents.customSettings(w, r)
 			return
 		}
 		if r.URL.Path == "/panel/client-connections" || r.URL.Path == "/panel/client-key" {

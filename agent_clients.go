@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"sort"
 	"strings"
 	"sync"
 )
@@ -36,19 +37,26 @@ type providerConnection struct {
 }
 
 type agentConnections struct {
-	mu          sync.RWMutex
-	key         string
-	credentials map[string]providerConnection
-	catalog     []officialProvider
+	mu                    sync.RWMutex
+	key                   string
+	credentials           map[string]providerConnection
+	catalog               []officialProvider
+	custom                map[string]customProvider
+	customPath, localHost string
 }
 
 func newAgentConnections(key string) *agentConnections {
-	return &agentConnections{key: key, credentials: make(map[string]providerConnection), catalog: officialProviders}
+	return &agentConnections{key: key, credentials: make(map[string]providerConnection), catalog: officialProviders, custom: make(map[string]customProvider)}
 }
-func (a *agentConnections) lookup(id string) (officialProvider, bool) {
+func (a *agentConnections) lookupLocked(id string) (officialProvider, bool) {
 	for _, p := range a.catalog {
 		if p.ID == id {
 			return p, true
+		}
+	}
+	if suffix, ok := strings.CutPrefix(id, "custom-"); ok {
+		if p, exists := a.custom[suffix]; exists {
+			return p.public(), true
 		}
 	}
 	return officialProvider{}, false
@@ -68,6 +76,8 @@ func (a *agentConnections) settings(w http.ResponseWriter, r *http.Request) {
 	case http.MethodPost:
 		var in struct {
 			ID              string
+			Base            string
+			Protocol        string
 			Key             string
 			BackupKey       string
 			AuthorizeBackup bool
@@ -79,9 +89,19 @@ func (a *agentConnections) settings(w http.ResponseWriter, r *http.Request) {
 			failure(w, 400, "invalid_provider_credentials")
 			return
 		}
-		p, ok := a.lookup(in.ID)
+		a.mu.Lock()
+		p, ok := a.lookupLocked(in.ID)
+		a.mu.Unlock()
 		if !ok {
 			failure(w, 404, "unknown_provider")
+			return
+		}
+		if (in.Disconnect || !strings.HasPrefix(in.ID, "custom-")) && (in.Base != "" || in.Protocol != "") {
+			failure(w, 400, "invalid_provider_credentials")
+			return
+		}
+		if strings.HasPrefix(in.ID, "custom-") && !in.Disconnect && (p.Base != in.Base || p.Protocol != in.Protocol) {
+			failure(w, 409, "custom_provider_changed")
 			return
 		}
 		var conn providerConnection
@@ -112,6 +132,12 @@ func (a *agentConnections) settings(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		a.mu.Lock()
+		current, stillExists := a.lookupLocked(in.ID)
+		if !stillExists || current != p {
+			a.mu.Unlock()
+			failure(w, 409, "custom_provider_changed")
+			return
+		}
 		if in.Disconnect {
 			delete(a.credentials, in.ID)
 		} else {
@@ -122,21 +148,40 @@ func (a *agentConnections) settings(w http.ResponseWriter, r *http.Request) {
 		failure(w, 405, "method_not_allowed")
 		return
 	}
+	a.list(w)
+}
+
+func (a *agentConnections) list(w http.ResponseWriter) {
 	type display struct {
 		officialProvider
 		Connected bool   `json:"connected"`
+		Custom    bool   `json:"custom"`
+		Responses bool   `json:"responses"`
+		NameRaw   string `json:"nameRaw,omitempty"`
 		Backup    bool   `json:"backup"`
 		Switches  uint64 `json:"switches"`
 	}
 	out := make([]display, 0, len(a.catalog))
 	a.mu.RLock()
-	for _, p := range a.catalog {
+	appendRow := func(p officialProvider, raw string, responses bool) {
 		conn := a.credentials[p.ID]
 		var count uint64
 		if conn.standby != nil {
 			count = conn.standby.switches.Load()
 		}
-		out = append(out, display{p, conn.handler != nil, conn.standby != nil, count})
+		out = append(out, display{officialProvider: p, Connected: conn.handler != nil, Custom: raw != "", Responses: responses, NameRaw: raw, Backup: conn.standby != nil, Switches: count})
+	}
+	for _, p := range a.catalog {
+		appendRow(p, "", false)
+	}
+	ids := make([]string, 0, len(a.custom))
+	for id := range a.custom {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	for _, id := range ids {
+		p := a.custom[id]
+		appendRow(p.public(), p.Name, p.Responses)
 	}
 	a.mu.RUnlock()
 	w.Header().Set("Content-Type", "application/json")
@@ -165,7 +210,10 @@ func (a *agentConnections) forward(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id, path, ok := strings.Cut(strings.TrimPrefix(r.URL.Path, "/providers/"), "/")
-	p, exists := a.lookup(id)
+	a.mu.RLock()
+	p, exists := a.lookupLocked(id)
+	h := a.credentials[id].handler
+	a.mu.RUnlock()
 	if !ok || !exists {
 		failure(w, 404, "unknown_provider")
 		return
@@ -193,9 +241,6 @@ func (a *agentConnections) forward(w http.ResponseWriter, r *http.Request) {
 		failure(w, 405, "method_not_allowed")
 		return
 	}
-	a.mu.RLock()
-	h := a.credentials[id].handler
-	a.mu.RUnlock()
 	if h == nil {
 		failure(w, 503, "upstream_not_configured")
 		return

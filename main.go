@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"runtime"
 	"strings"
@@ -196,7 +197,7 @@ func handlerWithAliases(c config, aliases *aliasBook) http.Handler {
 	})
 }
 
-const version = "v0.4.0-preview.4"
+const version = "v0.4.0-preview.5"
 
 func main() {
 	webMode := (len(os.Args) == 2 && os.Args[1] == "--web") ||
@@ -294,7 +295,13 @@ func run(interactive, webMode bool, input *bufio.Reader) error {
 	var routes http.Handler = handler(config{key, primary, video})
 	if webMode {
 		host := listener.Addr().String()
-		routes, err = webHandler(host, config{key, primary, video})
+		var customPath string
+		if dir, e := os.UserConfigDir(); e == nil {
+			customPath = filepath.Join(dir, "GenFuse", "custom-providers.json")
+		} else {
+			log.Printf("自定义供应商仅本次运行有效：%v", e)
+		}
+		routes, err = webHandlerWithProfiles(host, config{key, primary, video}, customPath)
 		if err != nil {
 			return err
 		}
