@@ -1,8 +1,19 @@
 **简体中文** | [English](README.en.md)
 
+## 下载安装
+
+| 版本 | Windows / Ubuntu | 使用说明 |
+| --- | --- | --- |
+| Muse 预览版 `v0.4.0-preview.10` | [Windows x64 ZIP](https://github.com/jiangshenge/genfuse-gateway2api/releases/download/v0.4.0-preview.10/GenFuse-v0.4.0-preview.10-Windows-x64.zip) · [Ubuntu x64 TAR.GZ](https://github.com/jiangshenge/genfuse-gateway2api/releases/download/v0.4.0-preview.10/GenFuse-v0.4.0-preview.10-Ubuntu-x64.tar.gz) | [中文](https://github.com/jiangshenge/genfuse-gateway2api/blob/v0.4.0-preview.10/README.md) · [English](https://github.com/jiangshenge/genfuse-gateway2api/blob/v0.4.0-preview.10/README.en.md) |
+| 稳定版 `v0.3.0` | [稳定版发布页](https://github.com/jiangshenge/genfuse-gateway2api/releases/latest) | 不含「本机 Muse 连接」 |
+
+要用 Muse AI，请下载上表的预览版，不要点 GitHub 的 **Latest**（它指向稳定版）。Windows 解压后运行 `Install-GenFuse.cmd`；Ubuntu 解压后运行 `bash install-jiangshenge.sh --start`。打开 `http://127.0.0.1:8787/`，在「服务连接 → 本机 Muse 连接」配置同一台机器上已启动的 `muse2api`。保存会替换当前主服务、视频服务并停止现有局域网分享。
+
+[查看预览版发布说明和 SHA-256 校验文件](https://github.com/jiangshenge/genfuse-gateway2api/releases/tag/v0.4.0-preview.10)
+
 # GenFuse Gateway（合流网关）
 
-MIT 许可的独立本地网关，可与 Agent2API 搭配使用。**这不是 Muse 适配器，也不是 Agent2API 的修改版**。不会读取浏览器 Cookie、复用网页登录或在上游限流/额度耗尽时换账号。网关不转换上游协议；如服务不提供同样的路径、字段和响应格式，需要单独写官方 API 适配器。没有配置的上游返回 503，不返回模拟结果。
+MIT 许可的独立本地网关，可与 Agent2API 搭配使用。**不内置 Muse 网页登录，也不是 Agent2API 的修改版**。不会读取浏览器 Cookie、复用网页登录或在上游限流/额度耗尽时换账号。网关不转换上游协议；如服务不提供同样的路径、字段和响应格式，需要单独写官方 API 适配器。没有配置的上游返回 503，不返回模拟结果。
 
 使用 GenFuse 自己的源码与品牌。
 
@@ -22,7 +33,7 @@ MIT 许可的独立本地网关，可与 Agent2API 搭配使用。**这不是 Mu
 
 视频可透传 JSON 或 multipart/form-data；按授权上游文档填写字段。两种视频使用同一个 POST 入口，无需换地址。主上游可配置为你自己的 Agent2API 实例（只配置有权使用的上游），视频直接发送到提供兼容视频 API 的授权服务。上游地址需包含 API 的路径前缀（如 /v1）；优先 HTTPS，本地只接受回环 IP 的 HTTP。网关默认且仅允许监听回环 IP。请勿把它直接暴露到公网。
 
-## Ubuntu x86-64
+## 稳定版部署：Ubuntu x86-64
 
 从 GitHub 的 **Releases** 下载 Ubuntu 压缩包和 `SHA256SUMS.txt`，与仓库里的 `install-ubuntu.sh` 放到同一个目录。运行：
 
