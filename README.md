@@ -4,7 +4,7 @@
 
 MIT 许可的独立本地网关，可与 Agent2API 搭配使用。**这不是 Muse 适配器，也不是 Agent2API 的修改版**。不会读取浏览器 Cookie、复用网页登录或在上游限流/额度耗尽时换账号。网关不转换上游协议；如服务不提供同样的路径、字段和响应格式，需要单独写官方 API 适配器。没有配置的上游返回 503，不返回模拟结果。
 
-界面布局参考 [Agent2API 的公开截图](https://github.com/aimod-cc/Agent2API#-walkthrough--screenshots)，使用 GenFuse 自己的源码与品牌。
+使用 GenFuse 自己的源码与品牌。
 
 ## 一个地址，一把网关密钥
 
