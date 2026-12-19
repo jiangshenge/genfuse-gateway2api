@@ -32,7 +32,7 @@ MIT 许可的独立本地网关，可与 Agent2API 搭配使用。**不内置 Mu
 
 ## 快速安装（v0.4.0-preview.10）
 
-在 [GitHub Releases](https://github.com/jiangshenge/genfuse-gateway2api/releases) 选择有版本号的 **Windows x64 ZIP** 或 **Ubuntu x64 TAR.GZ**。两种安装包都有同一套中文网页界面。
+从 [本版本的发布页](https://github.com/jiangshenge/genfuse-gateway2api/releases/tag/v0.4.0-preview.10) 下载 [Windows x64 ZIP](https://github.com/jiangshenge/genfuse-gateway2api/releases/download/v0.4.0-preview.10/GenFuse-v0.4.0-preview.10-Windows-x64.zip) 或 [Ubuntu x64 TAR.GZ](https://github.com/jiangshenge/genfuse-gateway2api/releases/download/v0.4.0-preview.10/GenFuse-v0.4.0-preview.10-Ubuntu-x64.tar.gz)。两种安装包都有同一套中文网页界面。
 
 ### Windows x64
 
