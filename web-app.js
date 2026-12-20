@@ -4,8 +4,9 @@ const token = document.querySelector('meta[name="genfuse-panel"]').content;
 let history = [];
 let outputURLs = [];
 const status = (t, error = false) => {
-  by("message").textContent = t;
-  by("message").classList.toggle("error", error);
+  const target = document.querySelector("dialog[open] .dialog-status") || by("message");
+  target.textContent = t;
+  target.classList.toggle("error", error);
 };
 const codes = {
   invalid_lan_settings: "请选择地址、要分享的服务和正确的时长与次数。",
@@ -114,7 +115,7 @@ function showImages(data, target) {
   }
   if (!shown) output("图片服务返回", JSON.stringify(data, null, 2), target);
 }
-const names = {overview:"运行概览",connections:"服务连接",agents:"客户端接入",lan:"局域网分享",usage:"用量统计",models:"模型管理",chat:"对话",image:"文生图",video:"视频生成",jobs:"视频任务",help:"使用说明"};
+const names = {providers:"供应商",overview:"运行概览",connections:"服务连接",agents:"客户端接入",lan:"局域网分享",usage:"用量统计",models:"模型管理",chat:"对话",image:"文生图",video:"视频生成",jobs:"视频任务",help:"使用说明"};
 const hints = {chat:"发送消息并继续追问。",image:"用文字描述你想生成的图片。",video:"选择文生视频或图生视频。生成后可以查询和下载。"};
 const resultId = (mode = by("mode").value) => "result-" + (mode === "i2v" ? "video" : mode);
 const modelByMode = {};
@@ -139,6 +140,11 @@ function page() {
   const route = Object.hasOwn(names, hash) ? hash : "overview";
   const view = Object.hasOwn(hints, route) ? "studio" : route;
   by("crumb").textContent = names[route];
+  by("provider-tools").hidden = route !== "providers";
+  by("connection-summary").hidden = route === "providers";
+  document.body.dataset.view = route;
+  if (route === "providers" && previous !== route) window.scrollTo(0, 0);
+  if (route !== previous) for (const dlg of document.querySelectorAll("dialog[open]")) dlg.close();
   for (const el of document.querySelectorAll("[data-page]")) el.hidden = el.dataset.page !== view;
   for (const el of document.querySelectorAll("[data-nav]")) {
     if (el.dataset.nav === route) el.setAttribute("aria-current", "page");
@@ -167,7 +173,7 @@ function page() {
     modelOptions();
   }
   if (route !== "agents") hideAgentKey();
-  if (route === "agents" && previous !== "agents") refreshOfficialConnections();
+  if (["providers","agents"].includes(route) && previous !== route) refreshOfficialConnections();
   if (route === "usage" && previous !== "usage") void loadUsage();
   if (route === "lan" && previous !== "lan") void refreshLan();
   if (route !== "lan" && previous === "lan") forgetLanKey();
@@ -265,6 +271,8 @@ by("muse-connect").addEventListener("submit", e => {
 });
 async function loadProviders() {
   const list = await api("/providers");
+  templateProviders = list;
+  renderProviderCatalog();
   const tbody = by("providers");
   tbody.replaceChildren();
   for (const provider of list) {
@@ -277,16 +285,22 @@ async function loadProviders() {
     btn.className = "secondary";
     btn.textContent = "配置此服务";
     row.insertCell().append(btn);
-    btn.addEventListener("click", () => {
-      const form = by("config-" + provider.service);
-      showConfig(provider.service);
-      form.elements.base.value = provider.base;
-      form.elements.key.value = "";
-      form.dataset.provider = provider.id;
-      form.elements.key.focus();
-      status("请确认 API 地址，再输入此服务的 API Key。");
-    });
+    btn.addEventListener("click", () => useServiceTemplate(provider));
   }
+}
+function useServiceTemplate(provider) {
+  if (location.hash !== "#connections") {
+    window.addEventListener("hashchange", () => useServiceTemplate(provider), {once:true});
+    location.hash = "connections";
+    return;
+  }
+  const form = by("config-" + provider.service);
+  showConfig(provider.service);
+  form.elements.base.value = provider.base;
+  form.elements.key.value = "";
+  form.dataset.provider = provider.id;
+  form.elements.key.focus();
+  status("请确认 API 地址，再输入此服务的 API Key。");
 }
 by("provider-import").addEventListener("submit", e => {
   e.preventDefault();
@@ -296,9 +310,11 @@ by("provider-import").addEventListener("submit", e => {
     await api("/providers", {method:"POST", headers:{"Content-Type":"application/json"}, body:await file.text()});
     by("provider-import").reset();
     await loadProviders();
+    by("import-dialog").close();
     status("模板已导入，可在目录中选择并单独填写 API Key。");
   });
 });
+let templateProviders = [];
 loadProviders().catch(() => {
   by("providers").querySelector("td").textContent = "模板读取失败，请刷新页面。";
 });
@@ -387,13 +403,13 @@ function showOfficialConnections(data) {
   providerSelect.replaceChildren(...groups.filter(g=>g.children.length));
   if (data.some(x => x.id === before)) providerSelect.value = before;
   renderAgentProvider();
+  renderProviderCatalog();
 }
 async function agentUpdate(values) {
   const result = await api("/client-connections",json(values));
   showOfficialConnections(result);
 }
 providerSelect.addEventListener("change", () => {
-  customForm.hidden = true;
   by("agent-provider-key").value = "";
   by("agent-backup-key").value = "";
   by("agent-backup-auth").checked = false;
@@ -459,8 +475,8 @@ function showCustomProtocol() {
 }
 function openCustomForm(provider) {
   customForm.reset();
-  customForm.hidden = false;
-  by("custom-provider-heading").textContent = provider ? "编辑供应商" : "添加供应商";
+  if (by("provider-dialog").open) closeProviderDialog();
+  by("custom-provider-heading").textContent = provider ? "编辑自定义供应商" : "自定义供应商";
   by("custom-id").readOnly = Boolean(provider);
   if (provider) {
     by("custom-id").value = provider.id.slice("custom-".length);
@@ -470,11 +486,12 @@ function openCustomForm(provider) {
     by("custom-responses").checked = provider.responses;
   }
   showCustomProtocol();
+  showCatalogDialog("custom-dialog");
   by("custom-name").focus();
 }
 by("custom-add").addEventListener("click", () => openCustomForm(null));
 by("custom-edit").addEventListener("click", () => {const p = pickedProvider(); if (p?.custom) openCustomForm(p);});
-by("custom-cancel").addEventListener("click", () => {customForm.hidden = true; by("custom-add").focus();});
+by("custom-cancel").addEventListener("click", () => by("custom-dialog").close());
 by("custom-protocol").addEventListener("change", showCustomProtocol);
 customForm.addEventListener("submit", e => {
   e.preventDefault();
@@ -485,7 +502,9 @@ customForm.addEventListener("submit", e => {
     showOfficialConnections(d);
     providerSelect.value = "custom-" + id;
     providerSelect.dispatchEvent(new Event("change"));
-    by("agent-provider-key").focus();
+    by("custom-dialog").close();
+    if (location.hash === "#providers") openProviderDialog(providerSelect.value);
+    else by("agent-provider-key").focus();
     status(pickedProvider()?.connected ? "已更新供应商。" : "已保存供应商。输入 API Key 后点击「保存此服务商」。");
   });
 });
@@ -496,12 +515,121 @@ by("custom-delete").addEventListener("click", () => {
     const d = await api("/custom-client-providers",json({action:"delete",id:p.id.slice("custom-".length)}));
     showOfficialConnections(d);
     providerSelect.dispatchEvent(new Event("change"));
+    if (by("provider-dialog").open) closeProviderDialog();
     status("已删除该自定义供应商。");
   });
 });
+const relayIDs = new Set("openrouter vercel gmicloud nebius synthetic aiand opencode-go opencode-zen kilo commandcode together fireworks fireworks-nexus siliconflow siliconflow-global nvidia modelscope pipellm 302ai cherryin".split(" "));
+const catalogGroups = [
+  ["custom", "自定义", "你添加的 API 服务"],
+  ["official", "供应商", "模型厂商的 API"],
+  ["relay", "中转", "一个 API，可访问多个模型"],
+  ["local", "本机", "在这台电脑运行的服务"],
+  ["templates", "网关模板", "用于配置工作台的主服务或视频服务"]
+];
+const catalogMarks = {
+  openai:"◎", anthropic:"✳", gemini:"✦", grok:"𝕏", deepseek:"D", meta:"∞",
+  kimi:"K", moonshot:"K", minimax:"≋", doubao:"▲", glm:"◈", openrouter:"↪",
+  vercel:"▲", ollama:"♧", lmstudio:"≡", muse:"M"
+};
+function renderProviderCatalog() {
+  const root = by("provider-catalog");
+  const query = by("catalog-search").value.trim().toLowerCase();
+  const list = officialConnections.map(p => ({
+    ...p, group:p.custom ? "custom" : p.optionalKey ? "local" : relayIDs.has(p.id) ? "relay" : "official",
+    open:() => openProviderDialog(p.id),
+    state:p.connected ? "已配置" : ""
+  }));
+  list.push({id:"muse",name:"Muse AI · muse2api",base:"http://127.0.0.1:18610/v1",group:"local",open:() => {
+    window.addEventListener("hashchange", () => by("muse-connect").elements.musekey.focus(), {once:true});
+    location.hash = "connections";
+  }});
+  for (const p of templateProviders) list.push({...p,group:"templates",open:() => useServiceTemplate(p),state:p.service==="video"?"视频":"主服务"});
+  const visible = list.filter(p => [p.name,p.id,p.base].some(v => v?.toLowerCase().includes(query)));
+  const groups = [];
+  for (const [id,label,note] of catalogGroups) {
+    const entries = visible.filter(p => p.group === id);
+    if (!entries.length) continue;
+    const section = document.createElement("section");
+    section.className = "catalog-section";
+    section.setAttribute("aria-labelledby", "catalog-group-"+id);
+    const header = document.createElement("header");
+    const title = document.createElement("h2");
+    title.id = "catalog-group-"+id;
+    title.textContent = label;
+    const tip = document.createElement("span");
+    tip.textContent = note;
+    header.append(title,tip);
+    const grid = document.createElement("div");
+    grid.className = "provider-grid";
+    for (const p of entries) {
+      const card = document.createElement("button");
+      card.className = "provider-tile";
+      card.type = "button";
+      card.title = p.name + (p.base ? " · "+p.base : "");
+      const icon = document.createElement("span");
+      icon.className = "provider-mark";
+      icon.dataset.tone = String([...p.id].reduce((n,c) => n + c.charCodeAt(0),0) % 6);
+      icon.setAttribute("aria-hidden","true");
+      icon.textContent = catalogMarks[p.id] ?? p.name.trim().charAt(0).toUpperCase();
+      const name = document.createElement("span");
+      name.className = "provider-name";
+      name.textContent = p.name;
+      card.append(icon,name);
+      if (p.state) {
+        const badge = document.createElement("span");
+        badge.className = "provider-tag"+(p.connected?" configured":"");
+        badge.textContent = p.state;
+        card.append(badge);
+      }
+      card.addEventListener("click",p.open);
+      grid.append(card);
+    }
+    section.append(header,grid);
+    groups.push(section);
+  }
+  root.replaceChildren(...groups);
+  const message = by("catalog-state");
+  message.textContent = !visible.length ? "没找到供应商。试试其他关键词，或点击「自定义供应商」。" : query ? "找到 "+visible.length+" 项" : "";
+  message.hidden = !message.textContent;
+}
+function showCatalogDialog(id) {
+  const dlg = by(id);
+  dlg.querySelector(".dialog-status").textContent = "";
+  dlg.showModal();
+}
+function openProviderDialog(id) {
+  providerSelect.value = id;
+  providerSelect.dispatchEvent(new Event("change"));
+  by("provider-dialog-title").textContent = pickedProvider()?.name || "配置供应商";
+  by("provider-dialog-body").append(providerForm);
+  showCatalogDialog("provider-dialog");
+  by("agent-provider-key").focus();
+}
+function restoreProviderForm() {
+  if (by("provider-dialog").open || providerForm.parentElement === by("provider-form-home")) return;
+  by("provider-form-home").append(providerForm);
+  for (const id of ["agent-provider-key","agent-backup-key"]) by(id).value = "";
+  by("agent-backup-auth").checked = false;
+}
+function closeProviderDialog() {
+  by("provider-dialog").close();
+  restoreProviderForm();
+}
+by("provider-dialog").addEventListener("close",restoreProviderForm);
+by("provider-client-link").addEventListener("click",closeProviderDialog);
+for (const close of document.querySelectorAll(".dialog-close")) close.addEventListener("click", () => close.closest("dialog").close());
+for (const button of document.querySelectorAll(".import-open")) button.addEventListener("click",() => showCatalogDialog("import-dialog"));
+by("import-dialog").addEventListener("close",() => by("provider-import").reset());
+by("catalog-search").addEventListener("input",renderProviderCatalog);
+by("catalog-refresh").addEventListener("click",() => void run(by("catalog-refresh"),async () => {
+  await Promise.all([refreshOfficialConnections(),loadProviders()]);
+}));
 function refreshOfficialConnections() {
-  api("/client-connections").then(showOfficialConnections).catch(() => {
+  return api("/client-connections").then(showOfficialConnections).catch(() => {
     by("agent-provider-status").textContent = "服务商目录读取失败，请刷新。";
+    by("catalog-state").hidden = false;
+    by("catalog-state").textContent = "无法读取供应商，点击右上角刷新重试。";
   });
 }
 let lanCurrent = null;

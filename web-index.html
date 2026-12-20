@@ -19,6 +19,7 @@
  <symbol id="ic-image" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="9" r="1.5"/><path d="m4 17 5-4 4 3 4-5 4 5"/></symbol>
  <symbol id="ic-video" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m10 9 5 3-5 3z"/></symbol>
  <symbol id="ic-list" viewBox="0 0 24 24"><path d="M9 6h12M9 12h12M9 18h12M4 6h.1M4 12h.1M4 18h.1"/></symbol>
+ <symbol id="ic-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></symbol>
  <symbol id="ic-book" viewBox="0 0 24 24"><path d="M5 4h13a1 1 0 0 1 1 1v15H7a2 2 0 0 1 0-4h12M5 4v14m4-9h6"/></symbol>
 </svg>
 <aside class="sidebar">
@@ -26,16 +27,19 @@
  <nav aria-label="控制台导航">
   <p>概览</p>
   <a data-nav="overview" href="#overview"><svg class="ico"><use href="#ic-grid"/></svg>运行概览</a>
+  <p>模型</p>
+  <a data-nav="providers" href="#providers"><svg class="ico"><use href="#ic-plug"/></svg>供应商</a>
   <a data-nav="connections" href="#connections"><svg class="ico"><use href="#ic-plug"/></svg>服务连接</a>
   <a data-nav="agents" href="#agents"><svg class="ico"><use href="#ic-plug"/></svg>客户端接入</a>
   <a data-nav="lan" href="#lan"><svg class="ico"><use href="#ic-route"/></svg>局域网分享</a>
-  <a data-nav="usage" href="#usage"><svg class="ico"><use href="#ic-list"/></svg>用量统计</a>
   <a data-nav="models" href="#models"><svg class="ico"><use href="#ic-box"/></svg>模型管理</a>
   <p>工作台</p>
   <a data-nav="chat" href="#chat"><svg class="ico"><use href="#ic-chat"/></svg>对话</a>
   <a data-nav="image" href="#image"><svg class="ico"><use href="#ic-image"/></svg>文生图</a>
   <a data-nav="video" href="#video"><svg class="ico"><use href="#ic-video"/></svg>视频生成</a>
   <a data-nav="jobs" href="#jobs"><svg class="ico"><use href="#ic-list"/></svg>视频任务</a>
+  <p>观测</p>
+  <a data-nav="usage" href="#usage"><svg class="ico"><use href="#ic-list"/></svg>用量统计</a>
   <p>系统</p>
   <a data-nav="help" href="#help"><svg class="ico"><use href="#ic-book"/></svg>使用说明</a>
  </nav>
@@ -45,10 +49,10 @@
  </div>
 </aside>
 <div class="shell">
- <header class="topbar"><span>GenFuse</span><b>/</b><strong id="crumb">运行概览</strong><span class="pill neutral" id="connection-summary">检查服务…</span></header>
+ <header class="topbar"><span>GenFuse</span><b>/</b><strong id="crumb">运行概览</strong><div id="provider-tools" class="catalog-tools" hidden><label class="catalog-search"><svg class="ico"><use href="#ic-search"/></svg><input id="catalog-search" type="search" aria-label="查找供应商" placeholder="查找供应商或 API 地址…" autocomplete="off"></label><button id="custom-add" class="catalog-action" type="button">＋ 自定义供应商</button><button class="catalog-action import-open" type="button">导入…</button><button class="catalog-action" id="catalog-refresh" type="button" aria-label="刷新供应商" title="刷新供应商">↻</button></div><span class="pill neutral" id="connection-summary">检查服务…</span></header>
  <main>
   <section id="page-overview" data-page="overview">
-   <div class="page-head"><div><h1>运行概览</h1><p>查看本地网关状态、配置模型服务并开始生成。</p></div><a class="button" href="#connections">＋ 配置服务</a></div>
+   <div class="page-head"><div><h1>运行概览</h1><p>查看本地网关状态、配置模型服务并开始生成。</p></div><a class="button" href="#providers">＋ 添加供应商</a></div>
    <div class="cards">
     <article class="card"><p><svg class="ico"><use href="#ic-route"/></svg> 网关状态</p><strong id="gateway-card">检查中</strong><small>仅本机访问</small></article>
     <article class="card"><p><svg class="ico"><use href="#ic-chat"/></svg> 主服务</p><strong id="primary-card">检查中</strong><small>对话 · 文生图</small></article>
@@ -96,32 +100,33 @@
    <div class="panel">
     <div class="toolbar"><h2>提供商模板</h2><span class="muted">只读取配置，不执行插件代码</span></div>
     <div class="table-wrap"><table><thead><tr><th>名称</th><th>用途</th><th>API 地址</th><th>操作</th></tr></thead><tbody id="providers"><tr><td colspan="4" class="empty">正在读取模板…</td></tr></tbody></table></div>
-    <form id="provider-import" class="pad">
-     <label>导入 GenFuse 模板 JSON<input id="provider-file" type="file" accept=".json,application/json" required></label>
-     <div class="actions"><button type="submit">导入模板</button></div>
-     <p class="muted">只在本次运行中有效。不支持 Agent2API 插件包，请勿上传包含密钥的文件。</p>
-    </form>
+    <div class="pad"><button type="button" class="secondary import-open">导入模板…</button></div>
+   </div>
+  </section>
+  <section id="page-providers" data-page="providers" hidden aria-label="供应商">
+   <h1 class="sr-only">供应商</h1>
+   <p id="catalog-state" class="muted" role="status">正在读取供应商…</p>
+   <div id="provider-catalog"></div>
+     <div class="panel">
+    <details class="pad" id="preset-reference">
+     <summary>查看尚未直接接入的 Magpie 供应商</summary>
+     <div class="table-wrap"><table><thead><tr><th>供应商</th><th>兼容状态</th></tr></thead><tbody id="preset-reference-rows"><tr><td colspan="2">展开读取</td></tr></tbody></table></div>
+    </details>
    </div>
   </section>
   <section id="page-agents" data-page="agents" hidden>
    <div class="page-head"><div><h1>客户端接入</h1><p>连接内置或自定义模型供应商，再为 Codex、Claude Code、OpenCode 或 WorkBuddy 生成配置。</p></div></div>
    <div class="panel">
-    <div class="toolbar"><h2>模型供应商</h2><button type="button" id="custom-add">添加供应商</button></div>
-    <form class="pad" id="custom-provider-form" hidden>
-     <h3 id="custom-provider-heading">添加供应商</h3>
-     <div class="config-fields"><label>供应商名称<input id="custom-name" maxlength="60" required placeholder="例如：我的模型服务"></label><label>供应商 ID<input id="custom-id" pattern="[a-z0-9][a-z0-9\-]{0,31}" maxlength="32" required placeholder="例如：my-models"></label><label>API Base URL<input id="custom-base" type="url" maxlength="400" required placeholder="https://api.example.com/v1"></label><label>接口协议<select id="custom-protocol"><option value="openai">OpenAI 兼容</option><option value="anthropic">Anthropic Messages</option></select></label></div>
-     <div class="actions"><label id="custom-responses-label"><input id="custom-responses" type="checkbox"> 上游支持 Responses（Codex CLI）</label></div>
-     <p class="muted">请填写服务商提供的 API 根地址，不要带模型接口路径或密钥。本地 HTTP 请用 127.0.0.1。设置保存在本机，API Key 不写入文件；改地址或协议后需重新输入 Key。</p>
-     <div class="actions"><button type="submit">保存供应商配置</button><button type="button" class="secondary" id="custom-cancel">取消</button></div>
-    </form>
-    <form class="pad" id="agent-provider-form">
-     <div class="config-fields"><label>模型服务商<select id="agent-provider"></select></label><label><span id="agent-main-key-label">主账号 API Key</span><input id="agent-provider-key" type="password" autocomplete="off" required></label><label>备用账号 API Key（可选）<input id="agent-backup-key" type="password" autocomplete="off"></label></div>
+    <div class="toolbar"><h2>模型供应商</h2><a href="#providers">打开供应商目录 →</a></div>
+
+    <div id="provider-form-home"><form class="pad" id="agent-provider-form">
+     <div class="config-fields"><label id="agent-provider-select">模型服务商<select id="agent-provider"></select></label><label><span id="agent-main-key-label">主账号 API Key</span><input id="agent-provider-key" type="password" autocomplete="off" required></label><label>备用账号 API Key（可选）<input id="agent-backup-key" type="password" autocomplete="off"></label></div>
      <div class="actions"><label><input id="agent-backup-auth" type="checkbox"> 我有权使用此备用账号，并获准将它用于故障切换</label></div>
      <p class="muted" id="agent-pool-note">只在连接未建立、请求未发出时尝试备用账号。限流、额度用完和视频任务不会切换。重新保存时不填备用 Key，将关闭备用。</p>
      <p id="agent-pool-status" class="muted" aria-live="polite"></p>
      <p class="muted"><code id="agent-upstream"></code> <a id="agent-provider-docs" rel="noreferrer" target="_blank">官方文档</a> <span id="agent-provider-status"></span></p>
      <div class="actions"><button type="submit">保存此服务商</button><button type="button" class="secondary" id="agent-disconnect">断开此服务商</button><button type="button" class="secondary" id="custom-edit" hidden>编辑自定义供应商</button><button type="button" class="secondary" id="custom-delete" hidden>删除自定义供应商</button></div>
-    </form>
+    </form></div>
    </div>
    <div class="panel">
     <div class="toolbar"><h2>生成客户端配置</h2><span class="muted">仅显示配置，不修改客户端文件</span></div>
@@ -133,12 +138,7 @@
      <label>客户端配置<textarea id="agent-snippet" readonly rows="8"></textarea></label>
     </div>
    </div>
-  <div class="panel">
-    <details class="pad" id="preset-reference">
-     <summary>查看尚未直接接入的 Magpie 供应商</summary>
-     <div class="table-wrap"><table><thead><tr><th>供应商</th><th>兼容状态</th></tr></thead><tbody id="preset-reference-rows"><tr><td colspan="2">展开读取</td></tr></tbody></table></div>
-    </details>
-   </div>
+
   </section>
   <section id="page-lan" data-page="lan" hidden>
    <div class="page-head"><div><h1>局域网分享</h1><p>让同一局域网的家人朋友使用你选定的 API。你的后台和上游 API Key 不开放。</p></div></div>
@@ -232,5 +232,31 @@
   <div class="notice" id="message" role="status" aria-live="polite"></div>
  </main>
 </div>
+
+<dialog id="provider-dialog" class="catalog-dialog" aria-labelledby="provider-dialog-title">
+ <header><h2 id="provider-dialog-title">配置供应商</h2><button type="button" class="secondary dialog-close" aria-label="关闭">×</button></header>
+ <div id="provider-dialog-body"></div>
+ <footer><a id="provider-client-link" href="#agents">前往客户端接入 →</a><p class="dialog-status" role="status"></p></footer>
+</dialog>
+<dialog id="custom-dialog" class="catalog-dialog" aria-labelledby="custom-provider-heading">
+ <header><h2 id="custom-provider-heading">自定义供应商</h2><button type="button" class="secondary dialog-close" aria-label="关闭">×</button></header>
+     <form class="pad" id="custom-provider-form">
+     <div class="config-fields"><label>供应商名称<input id="custom-name" maxlength="60" required placeholder="例如：我的模型服务"></label><label>供应商 ID<input id="custom-id" pattern="[a-z0-9][a-z0-9\-]{0,31}" maxlength="32" required placeholder="例如：my-models"></label><label>API Base URL<input id="custom-base" type="url" maxlength="400" required placeholder="https://api.example.com/v1"></label><label>接口协议<select id="custom-protocol"><option value="openai">OpenAI 兼容</option><option value="anthropic">Anthropic Messages</option></select></label></div>
+     <div class="actions"><label id="custom-responses-label"><input id="custom-responses" type="checkbox"> 上游支持 Responses（Codex CLI）</label></div>
+     <p class="muted">请填写服务商提供的 API 根地址，不要带模型接口路径或密钥。本地 HTTP 请用 127.0.0.1。设置保存在本机，API Key 不写入文件；改地址或协议后需重新输入 Key。</p>
+     <div class="actions"><button type="submit">保存并配置密钥</button><button type="button" class="secondary" id="custom-cancel">取消</button></div>
+    </form>
+ <footer><p class="dialog-status" role="status"></p></footer>
+</dialog>
+<dialog id="import-dialog" class="catalog-dialog" aria-labelledby="provider-import-title">
+ <header><h2 id="provider-import-title">导入 GenFuse 模板</h2><button type="button" class="secondary dialog-close" aria-label="关闭">×</button></header>
+     <form id="provider-import" class="pad">
+     <label>导入 GenFuse 模板 JSON<input id="provider-file" type="file" accept=".json,application/json" required></label>
+     <div class="actions"><button type="submit">导入模板</button></div>
+     <p class="muted">只在本次运行中有效。不支持 Agent2API 插件包，请勿上传包含密钥的文件。</p>
+    </form>
+ <footer><p class="dialog-status" role="status"></p></footer>
+</dialog>
+
 </body>
 </html>

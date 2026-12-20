@@ -4,7 +4,7 @@
 
 GenFuse Gateway is a self-hosted API gateway for Windows and Ubuntu. It gives you one web console for configuring model providers, generating client configuration, and tracking request counts and reported token usage. The gateway keeps upstream API keys on the machine that runs it.
 
-This guide covers **v0.4.0-preview.10**. The [preview release](https://github.com/jiangshenge/genfuse-gateway2api/releases/tag/v0.4.0-preview.10) and the [preview source branch](https://github.com/jiangshenge/genfuse-gateway2api/tree/genfuse-provider-preview) are separate from the stable release.
+This guide covers **v0.4.0-preview.11**. The [preview release](https://github.com/jiangshenge/genfuse-gateway2api/releases/tag/v0.4.0-preview.11) and the [preview source branch](https://github.com/jiangshenge/genfuse-gateway2api/tree/genfuse-provider-preview) are separate from the stable release.
 
 ## Quick start
 
@@ -36,7 +36,7 @@ ssh -N -L 127.0.0.1:8787:127.0.0.1:8787 username@server-address
 
 Leave the SSH session open and visit `http://127.0.0.1:8787/` on your computer. Do not expose the management port to the public internet.
 
-## Connect a local Muse service (v0.4.0-preview.10)
+## Connect a local Muse service (v0.4.0-preview.11)
 
 1. Follow the [muse2api deployment guide](https://github.com/czg86389-hub/muse2api#-极速部署) to run an instance you are authorized to use on the same machine. Bind it to loopback only and verify your account in its own admin panel.
 2. In GenFuse, go to **Service Connections → Local Muse Connection** (`服务连接 → 本机 Muse 连接`). Enter the instance's `MUSE2API_KEY`, not your Muse password, and save. This replaces both active upstream connections with `http://127.0.0.1:18610/v1` and stops active LAN sharing. The key stays in memory. Do not share it with clients.
@@ -46,7 +46,7 @@ GenFuse does not install muse2api, sign in to Muse, or manage upstream accounts 
 
 ## Connect a provider or client
 
-In the **Client Setup** section of the web console (`客户端接入` in the Chinese UI), choose a provider, enter an API key you are authorized to use, and select a model or enter its ID. Then generate a configuration for your client.
+Open **Providers** (`供应商`) in the left sidebar. Search by provider name or API address, then choose a tile and enter an API key you are authorized to use. Use **Custom Provider** (`自定义供应商`) for an OpenAI-compatible or Anthropic Messages API not in the list. Then go to **Client Setup** (`客户端接入`) to choose the model and generate a configuration. The layout is inspired by [magpie](https://github.com/yetone/magpie); it does not import magpie subscriptions or plugins.
 
 - **Codex CLI** requires a model available through the Responses API. Chat Completions support alone is not enough.
 - **Claude Code** uses the Anthropic Messages route when the upstream supports it. **OpenCode** can use an OpenAI-compatible chat route.

@@ -201,7 +201,7 @@ func handlerWithAliases(c config, aliases *aliasBook) http.Handler {
 	})
 }
 
-const version = "v0.4.0-preview.10"
+const version = "v0.4.0-preview.11"
 
 func main() {
 	webMode := (len(os.Args) == 2 && os.Args[1] == "--web") ||
