@@ -4,16 +4,16 @@
 
 | Edition | Windows / Ubuntu | Setup guides |
 | --- | --- | --- |
-| Provider UI preview `v0.4.0-preview.11` | [Windows x64 ZIP](https://github.com/jiangshenge/genfuse-gateway2api/releases/download/v0.4.0-preview.11/GenFuse-v0.4.0-preview.11-Windows-x64.zip) · [Ubuntu x64 TAR.GZ](https://github.com/jiangshenge/genfuse-gateway2api/releases/download/v0.4.0-preview.11/GenFuse-v0.4.0-preview.11-Ubuntu-x64.tar.gz) | [简体中文](https://github.com/jiangshenge/genfuse-gateway2api/blob/v0.4.0-preview.11/README.md) · [English](https://github.com/jiangshenge/genfuse-gateway2api/blob/v0.4.0-preview.11/README.en.md) |
+| Provider UI preview `v0.4.0-preview.12` | [Windows x64 ZIP](https://github.com/jiangshenge/genfuse-gateway2api/releases/download/v0.4.0-preview.12/GenFuse-v0.4.0-preview.12-Windows-x64.zip) · [Ubuntu x64 TAR.GZ](https://github.com/jiangshenge/genfuse-gateway2api/releases/download/v0.4.0-preview.12/GenFuse-v0.4.0-preview.12-Ubuntu-x64.tar.gz) | [简体中文](https://github.com/jiangshenge/genfuse-gateway2api/blob/v0.4.0-preview.12/README.md) · [English](https://github.com/jiangshenge/genfuse-gateway2api/blob/v0.4.0-preview.12/README.en.md) |
 | Stable `v0.3.0` | [Stable release page](https://github.com/jiangshenge/genfuse-gateway2api/releases/latest) | Does not include Local Muse Connection |
 
-For the redesigned Providers page or Muse AI, use the preview above instead of GitHub’s **Latest** shortcut, which points to stable. [Preview release notes and SHA-256 checksums](https://github.com/jiangshenge/genfuse-gateway2api/releases/tag/v0.4.0-preview.11).
+For the redesigned Providers page or Muse AI, use the preview above instead of GitHub’s **Latest** shortcut, which points to stable. [Preview release notes and SHA-256 checksums](https://github.com/jiangshenge/genfuse-gateway2api/releases/tag/v0.4.0-preview.12).
 
 # GenFuse Gateway
 
 GenFuse Gateway is a self-hosted API gateway for Windows and Ubuntu. It gives you one web console for configuring model providers, generating client configuration, and tracking request counts and reported token usage. The gateway keeps upstream API keys on the machine that runs it.
 
-This guide covers **v0.4.0-preview.11**. The [preview release](https://github.com/jiangshenge/genfuse-gateway2api/releases/tag/v0.4.0-preview.11) and the [preview source branch](https://github.com/jiangshenge/genfuse-gateway2api/tree/genfuse-provider-preview) are separate from the stable release.
+This guide covers **v0.4.0-preview.12**. The [preview release](https://github.com/jiangshenge/genfuse-gateway2api/releases/tag/v0.4.0-preview.12) and the [preview source branch](https://github.com/jiangshenge/genfuse-gateway2api/tree/genfuse-provider-preview) are separate from the stable release.
 
 ## Quick start
 
@@ -45,7 +45,7 @@ ssh -N -L 127.0.0.1:8787:127.0.0.1:8787 username@server-address
 
 Leave the SSH session open and visit `http://127.0.0.1:8787/` on your computer. Do not expose the management port to the public internet.
 
-## Connect a local Muse service (v0.4.0-preview.11)
+## Connect a local Muse service (v0.4.0-preview.12)
 
 1. Follow the [muse2api deployment guide](https://github.com/czg86389-hub/muse2api#-极速部署) to run an instance you are authorized to use on the same machine. Bind it to loopback only and verify your account in its own admin panel.
 2. In GenFuse, go to **Service Connections → Local Muse Connection** (`服务连接 → 本机 Muse 连接`). Enter the instance's `MUSE2API_KEY`, not your Muse password, and save. This replaces both active upstream connections with `http://127.0.0.1:18610/v1` and stops active LAN sharing. The key stays in memory. Do not share it with clients.
