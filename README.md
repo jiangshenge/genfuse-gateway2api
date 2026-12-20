@@ -4,12 +4,12 @@
 
 | 版本 | Windows / Ubuntu | 使用说明 |
 | --- | --- | --- |
-| Muse 预览版 `v0.4.0-preview.10` | [Windows x64 ZIP](https://github.com/jiangshenge/genfuse-gateway2api/releases/download/v0.4.0-preview.10/GenFuse-v0.4.0-preview.10-Windows-x64.zip) · [Ubuntu x64 TAR.GZ](https://github.com/jiangshenge/genfuse-gateway2api/releases/download/v0.4.0-preview.10/GenFuse-v0.4.0-preview.10-Ubuntu-x64.tar.gz) | [中文](https://github.com/jiangshenge/genfuse-gateway2api/blob/v0.4.0-preview.10/README.md) · [English](https://github.com/jiangshenge/genfuse-gateway2api/blob/v0.4.0-preview.10/README.en.md) |
+| 新供应商界面预览版 `v0.4.0-preview.11` | [Windows x64 ZIP](https://github.com/jiangshenge/genfuse-gateway2api/releases/download/v0.4.0-preview.11/GenFuse-v0.4.0-preview.11-Windows-x64.zip) · [Ubuntu x64 TAR.GZ](https://github.com/jiangshenge/genfuse-gateway2api/releases/download/v0.4.0-preview.11/GenFuse-v0.4.0-preview.11-Ubuntu-x64.tar.gz) | [中文](https://github.com/jiangshenge/genfuse-gateway2api/blob/v0.4.0-preview.11/README.md) · [English](https://github.com/jiangshenge/genfuse-gateway2api/blob/v0.4.0-preview.11/README.en.md) |
 | 稳定版 `v0.3.0` | [稳定版发布页](https://github.com/jiangshenge/genfuse-gateway2api/releases/latest) | 不含「本机 Muse 连接」 |
 
-要用 Muse AI，请下载上表的预览版，不要点 GitHub 的 **Latest**（它指向稳定版）。Windows 解压后运行 `Install-GenFuse.cmd`；Ubuntu 解压后运行 `bash install-jiangshenge.sh --start`。打开 `http://127.0.0.1:8787/`，在「服务连接 → 本机 Muse 连接」配置同一台机器上已启动的 `muse2api`。保存会替换当前主服务、视频服务并停止现有局域网分享。
+要用新版「供应商」界面或 Muse AI，请下载上表的预览版，不要点 GitHub 的 **Latest**（它指向稳定版）。Windows 解压后运行 `Install-GenFuse.cmd`；Ubuntu 解压后运行 `bash install-jiangshenge.sh --start`。打开 `http://127.0.0.1:8787/`，在「服务连接 → 本机 Muse 连接」配置同一台机器上已启动的 `muse2api`。保存会替换当前主服务、视频服务并停止现有局域网分享。
 
-[查看预览版发布说明和 SHA-256 校验文件](https://github.com/jiangshenge/genfuse-gateway2api/releases/tag/v0.4.0-preview.10)
+[查看预览版发布说明和 SHA-256 校验文件](https://github.com/jiangshenge/genfuse-gateway2api/releases/tag/v0.4.0-preview.11)
 
 # GenFuse Gateway（合流网关）
 
