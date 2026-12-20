@@ -7,6 +7,7 @@ if not exist "%~dp0unified-gateway.exe" (
   exit /b 2
 )
 if "%~1"=="" (
+  echo Opening the local web console. If it does not open, visit http://127.0.0.1:8787/
   "%~dp0unified-gateway.exe" --web
 ) else (
   "%~dp0unified-gateway.exe" %*

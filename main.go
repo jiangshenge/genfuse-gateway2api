@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"runtime"
 	"strings"
@@ -72,12 +73,18 @@ func failure(w http.ResponseWriter, status int, code string) {
 	_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{"message": code, "type": "gateway_error", "code": code}})
 }
 
-func proxy(up *upstream) http.Handler {
+func proxy(up *upstream) http.Handler { return proxyWithProtocol(up, "openai") }
+
+func proxyWithProtocol(up *upstream, protocol string) http.Handler {
+	return proxyWithTransport(up, protocol, transport)
+}
+
+func proxyWithTransport(up *upstream, protocol string, rt http.RoundTripper) http.Handler {
 	if up == nil {
 		return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { failure(w, 503, "upstream_not_configured") })
 	}
-	return &httputil.ReverseProxy{
-		Transport: transport, FlushInterval: -1, ErrorLog: log.New(io.Discard, "", 0),
+	return observeProxy(&httputil.ReverseProxy{
+		Transport: rt, FlushInterval: -1, ErrorLog: log.New(io.Discard, "", 0),
 		Rewrite: func(p *httputil.ProxyRequest) {
 			p.SetURL(up.base)
 			p.Out.URL.Path = strings.TrimRight(up.base.Path, "/") + strings.TrimPrefix(p.In.URL.Path, "/v1")
@@ -89,23 +96,43 @@ func proxy(up *upstream) http.Handler {
 					p.Out.Header.Add(h, value)
 				}
 			}
-			p.Out.Header.Set("Authorization", "Bearer "+up.key)
+			if protocol == "anthropic" {
+				p.Out.Header.Set("X-Api-Key", up.key)
+				for _, h := range []string{"Anthropic-Version", "Anthropic-Beta"} {
+					for _, v := range p.In.Header.Values(h) {
+						p.Out.Header.Add(h, v)
+					}
+				}
+				if p.Out.Header.Get("Anthropic-Version") == "" {
+					p.Out.Header.Set("Anthropic-Version", "2023-06-01")
+				}
+			} else if up.key != "" {
+				p.Out.Header.Set("Authorization", "Bearer "+up.key)
+			}
 		},
 		ModifyResponse: func(r *http.Response) error {
 			r.Header.Del("Set-Cookie")
+			r.Header.Del("Set-Cookie2")
+			r.Header.Del("Clear-Site-Data")
+			r.Header.Del("Refresh")
+			r.Header.Set("X-Content-Type-Options", "nosniff")
+			r.Header.Set("Content-Security-Policy", "sandbox; default-src 'none'; frame-ancestors 'none'")
 			if r.StatusCode >= 300 && r.StatusCode < 400 && r.Header.Get("Location") != "" {
 				return errors.New("upstream redirect not supported")
 			}
 			r.Header.Del("Alt-Svc")
 			r.Header.Del("Location")
 			r.Header.Set("Cache-Control", "no-store")
+			usageResponse(r, protocol)
 			return nil
 		},
 		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, _ error) { failure(w, 502, "upstream_unavailable") },
-	}
+	})
 }
 
-func handler(c config) http.Handler {
+func handler(c config) http.Handler { return handlerWithAliases(c, nil) }
+
+func handlerWithAliases(c config, aliases *aliasBook) http.Handler {
 	primary := proxy(c.primary)
 	video := proxy(c.video)
 	expected := sha256.Sum256([]byte("Bearer " + c.key))
@@ -130,7 +157,7 @@ func handler(c config) http.Handler {
 		switch r.URL.Path {
 		case "/v1/models":
 			allowed = http.MethodGet
-		case "/v1/chat/completions", "/v1/images/generations":
+		case "/v1/chat/completions", "/v1/responses", "/v1/images/generations", "/v1/images/edits":
 			allowed = http.MethodPost
 		case "/v1/videos":
 			allowed = http.MethodPost
@@ -156,11 +183,25 @@ func handler(c config) http.Handler {
 		if r.Body != nil {
 			r.Body = http.MaxBytesReader(w, r.Body, limit)
 		}
+		if r.Method == http.MethodPost {
+			if err := aliases.resolve(r); err != nil {
+				var max *http.MaxBytesError
+				if errors.As(err, &max) {
+					failure(w, 413, "request_too_large")
+					return
+				}
+				failure(w, 400, "invalid_model_request")
+				return
+			}
+		}
+		if src, ok := r.Context().Value(usageContextKey{}).(usageSource); ok && (r.URL.Path == "/v1/videos" || videoJob.MatchString(r.URL.Path)) {
+			r = usageSourceRequest(r, src.ledger, "default-video")
+		}
 		target.ServeHTTP(w, r)
 	})
 }
 
-const version = "v0.3.0"
+const version = "v1.0.0"
 
 func main() {
 	webMode := (len(os.Args) == 2 && os.Args[1] == "--web") ||
@@ -258,7 +299,13 @@ func run(interactive, webMode bool, input *bufio.Reader) error {
 	var routes http.Handler = handler(config{key, primary, video})
 	if webMode {
 		host := listener.Addr().String()
-		routes, err = webHandler(host, config{key, primary, video})
+		var customPath string
+		if dir, e := os.UserConfigDir(); e == nil {
+			customPath = filepath.Join(dir, "GenFuse", "custom-providers.json")
+		} else {
+			log.Printf("自定义供应商仅本次运行有效：%v", e)
+		}
+		routes, err = webHandlerWithProfiles(host, config{key, primary, video}, customPath)
 		if err != nil {
 			return err
 		}
