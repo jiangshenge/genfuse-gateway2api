@@ -70,6 +70,7 @@ func webHandlerWithProfiles(host string, initial config, customPath string) (htt
 	current.Store(&state{initial, handlerWithAliases(initial, aliases)})
 	lan := &lanManager{}
 	var shareConfig sync.Mutex
+	openRouter := &openRouterAuth{}
 	networkTargets := func() []lanTarget {
 		snapshot := current.Load()
 		out := make([]lanTarget, 0)
@@ -167,6 +168,15 @@ func webHandlerWithProfiles(host string, initial config, customPath string) (htt
 					return p.Name
 				}
 				return id
+			})
+			return
+		}
+		if r.URL.Path == "/panel/openrouter-authorization" {
+			openRouter.handle(w, r, func(key string) error {
+				shareConfig.Lock()
+				defer shareConfig.Unlock()
+				lan.stop()
+				return agents.installOpenRouter(key)
 			})
 			return
 		}

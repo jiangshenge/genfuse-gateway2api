@@ -25,7 +25,7 @@ var officialProviders = []officialProvider{
 	{"deepseek", "DeepSeek", "https://api.deepseek.com", "openai", "https://api-docs.deepseek.com/"},
 	{"kimi", "月之暗面 Kimi", "https://api.moonshot.cn/v1", "openai", "https://platform.kimi.com/docs/get-api-key"},
 	{"gemini", "Google Gemini", "https://generativelanguage.googleapis.com/v1beta/openai", "openai", "https://ai.google.dev/gemini-api/docs/openai"},
-	{"grok", "Grok", "https://api.grok.com/v1", "openai", "https://docs.grok.com/developers/quickstart"},
+	{"grok", "Grok", "https://api.x.ai/v1", "openai", "https://docs.x.ai/developers/quickstart"},
 	{"minimax", "MiniMax（中国站）", "https://api.minimax.cn/v1", "openai", "https://platform.minimax.cn/docs/api-reference/text-openai-api"},
 	{"doubao", "火山方舟 · 豆包", "https://ark.cn-beijing.volces.com/api/v3", "openai", "https://docs.volcengine.com/docs/ark/compatible-with-openai-sdk?lang=zh"},
 	{"glm", "智谱 GLM", "https://open.bigmodel.cn/api/paas/v4", "openai", "https://docs.bigmodel.cn/cn/guide/start/quick-start"},

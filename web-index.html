@@ -105,14 +105,12 @@
   </section>
   <section id="page-providers" data-page="providers" hidden aria-label="供应商">
    <h1 class="sr-only">供应商</h1>
+   <div class="catalog-summary">
+    <div><b>按接入方式找供应商</b><p class="muted">API Key 可直接配置；需要专属地址或暂未支持的授权，会在条目上标出。</p></div>
+    <label class="catalog-filter">接入方式<select id="catalog-filter"><option value="">全部</option><option value="key">API Key / 本机</option><option value="endpoint">需要 API 地址</option><option value="unavailable">暂未接入</option></select></label>
+   </div>
    <p id="catalog-state" class="muted" role="status">正在读取供应商…</p>
    <div id="provider-catalog"></div>
-     <div class="panel">
-    <details class="pad" id="preset-reference">
-     <summary>查看尚未直接接入的 Magpie 供应商</summary>
-     <div class="table-wrap"><table><thead><tr><th>供应商</th><th>兼容状态</th></tr></thead><tbody id="preset-reference-rows"><tr><td colspan="2">展开读取</td></tr></tbody></table></div>
-    </details>
-   </div>
   </section>
   <section id="page-agents" data-page="agents" hidden>
    <div class="page-head"><div><h1>客户端接入</h1><p>连接内置或自定义模型供应商，再为 Codex、Claude Code、OpenCode 或 WorkBuddy 生成配置。</p></div></div>
@@ -125,7 +123,16 @@
      <p class="muted" id="agent-pool-note">只在连接未建立、请求未发出时尝试备用账号。限流、额度用完和视频任务不会切换。重新保存时不填备用 Key，将关闭备用。</p>
      <p id="agent-pool-status" class="muted" aria-live="polite"></p>
      <p class="muted"><code id="agent-upstream"></code> <a id="agent-provider-docs" rel="noreferrer" target="_blank">官方文档</a> <span id="agent-provider-status"></span></p>
-     <div class="actions"><button type="submit">保存此服务商</button><button type="button" class="secondary" id="agent-disconnect">断开此服务商</button><button type="button" class="secondary" id="custom-edit" hidden>编辑自定义供应商</button><button type="button" class="secondary" id="custom-delete" hidden>删除自定义供应商</button></div>
+     <div class="actions"><button type="submit">保存此服务商</button><button type="button" class="secondary" id="provider-test" disabled>读取模型测试</button><button type="button" class="secondary" id="agent-disconnect">断开此服务商</button><button type="button" class="secondary" id="custom-edit" hidden>编辑自定义供应商</button><button type="button" class="secondary" id="custom-delete" hidden>删除自定义供应商</button></div>
+     <section id="openrouter-oauth" class="oauth-panel" hidden>
+      <h3>OpenRouter 官方授权</h3>
+      <p class="muted">不必手动创建 API Key。授权前可在 OpenRouter 选择额度和有效期；成功后将替换现有 OpenRouter 主备密钥并停止局域网分享。密钥只保存在本次网关运行的内存。</p>
+      <div class="actions"><button type="button" class="secondary" id="openrouter-start">生成授权链接</button><a id="openrouter-link" href="https://openrouter.ai/auth" target="_blank" rel="noopener noreferrer" hidden>打开 OpenRouter 授权 ↗</a></div>
+      <div id="openrouter-code-section" hidden>
+       <label>OpenRouter 授权码<input type="password" maxlength="2048" id="openrouter-code" autocomplete="off" spellcheck="false"></label>
+       <button type="button" id="openrouter-complete">完成授权</button>
+      </div>
+     </section>
     </form></div>
    </div>
    <div class="panel">
@@ -241,12 +248,17 @@
 <dialog id="custom-dialog" class="catalog-dialog" aria-labelledby="custom-provider-heading">
  <header><h2 id="custom-provider-heading">自定义供应商</h2><button type="button" class="secondary dialog-close" aria-label="关闭">×</button></header>
      <form class="pad" id="custom-provider-form">
+     <p id="custom-preset-note" class="muted" hidden></p>
      <div class="config-fields"><label>供应商名称<input id="custom-name" maxlength="60" required placeholder="例如：我的模型服务"></label><label>供应商 ID<input id="custom-id" pattern="[a-z0-9][a-z0-9\-]{0,31}" maxlength="32" required placeholder="例如：my-models"></label><label>API Base URL<input id="custom-base" type="url" maxlength="400" required placeholder="https://api.example.com/v1"></label><label>接口协议<select id="custom-protocol"><option value="openai">OpenAI 兼容</option><option value="anthropic">Anthropic Messages</option></select></label></div>
      <div class="actions"><label id="custom-responses-label"><input id="custom-responses" type="checkbox"> 上游支持 Responses（Codex CLI）</label></div>
      <p class="muted">请填写服务商提供的 API 根地址，不要带模型接口路径或密钥。本地 HTTP 请用 127.0.0.1。设置保存在本机，API Key 不写入文件；改地址或协议后需重新输入 Key。</p>
      <div class="actions"><button type="submit">保存并配置密钥</button><button type="button" class="secondary" id="custom-cancel">取消</button></div>
     </form>
  <footer><p class="dialog-status" role="status"></p></footer>
+</dialog>
+<dialog id="reference-dialog" class="catalog-dialog" aria-labelledby="reference-title">
+ <header><h2 id="reference-title">供应商</h2><button type="button" class="secondary dialog-close" aria-label="关闭">×</button></header>
+ <div class="pad"><p id="reference-note" class="muted"></p><div class="actions"><button id="reference-add" type="button" hidden>配置 API 地址</button><a id="reference-docs" target="_blank" rel="noopener noreferrer" hidden>官方说明 ↗</a></div></div>
 </dialog>
 <dialog id="import-dialog" class="catalog-dialog" aria-labelledby="provider-import-title">
  <header><h2 id="provider-import-title">导入 GenFuse 模板</h2><button type="button" class="secondary dialog-close" aria-label="关闭">×</button></header>

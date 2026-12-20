@@ -37,6 +37,9 @@ const codes = {
   custom_provider_limit: "自定义供应商已达上限。",
   custom_provider_changed: "供应商设置已变更，请刷新后重新保存密钥。",
   custom_provider_save_failed: "无法把供应商配置写入本机，请检查系统配置目录的权限。",
+  invalid_provider_authorization: "请输入 OpenRouter 授权页显示的一次性授权码。",
+  provider_authorization_expired: "这次授权已过期或已完成，请重新生成链接。",
+  provider_authorization_failed: "OpenRouter 未完成授权。请重新生成链接或直接填 API Key。",
   gateway_cannot_use_itself: "不能把网关自己的地址填成上游。"
 };
 async function api(path, init = {}, kind) {
@@ -174,6 +177,7 @@ function page() {
   }
   if (route !== "agents") hideAgentKey();
   if (["providers","agents"].includes(route) && previous !== route) refreshOfficialConnections();
+  if (route === "providers" && previous !== route) void refreshProviderReferences();
   if (route === "usage" && previous !== "usage") void loadUsage();
   if (route === "lan" && previous !== "lan") void refreshLan();
   if (route !== "lan" && previous === "lan") forgetLanKey();
@@ -386,7 +390,8 @@ function renderAgentProvider() {
   by("agent-provider-status").textContent = current.connected ? "已配置（尚未验证连通性）" : "未配置";
   by("agent-provider-key").required = !current.optionalKey;
   by("agent-main-key-label").textContent = current.optionalKey ? "本地服务 API Key（未开启认证可留空）" : "主账号 API Key";
-  by("agent-fetch-models").disabled = !current.connected;
+  by("agent-fetch-models").disabled = by("provider-test").disabled = !current.connected;
+  by("openrouter-oauth").hidden = current.id !== "openrouter";
   by("agent-disconnect").disabled = !current.connected;
   by("agent-pool-status").textContent = current.backup ? "已配置备用 · 本次运行尝试切换 " + current.switches + " 次" : "未配置备用账号。";
   agentSnippet();
@@ -410,6 +415,7 @@ async function agentUpdate(values) {
   showOfficialConnections(result);
 }
 providerSelect.addEventListener("change", () => {
+  resetOpenRouterCode();
   by("agent-provider-key").value = "";
   by("agent-backup-key").value = "";
   by("agent-backup-auth").checked = false;
@@ -444,18 +450,51 @@ by("agent-disconnect").addEventListener("click", async e => {
     status("已断开该服务商。其他服务商不受影响。");
   } catch (err) { status(err.message,true); }
 });
-by("agent-fetch-models").addEventListener("click", () => void run(by("agent-fetch-models"), async () => {
+async function fetchProviderModels() {
   const id = providerSelect.value;
-  try {
-    const d = await api("/client-models?id="+encodeURIComponent(id));
-    if (providerSelect.value !== id) return;
-    const ids = [...new Set((Array.isArray(d.data)?d.data:[]).map(x=>x?.id).filter(x=>typeof x==="string" && x.length<=180))].slice(0,250);
-    by("agent-models").replaceChildren(...ids.map(id=>new Option(id,id)));
-    status(ids.length ? "已读取 "+ids.length+" 个模型，请在模型 ID 框选择。" : "未读到模型，请按官方文档手动填写 ID。");
-  } finally {
-    try { showOfficialConnections(await api("/client-connections")); } catch {}
-  }
+  const d = await api("/client-models?id="+encodeURIComponent(id));
+  if (providerSelect.value !== id) return;
+  if (!Array.isArray(d.data)) throw new Error("上游没有标准模型列表；可按官方说明手填模型 ID。");
+  const ids = [...new Set(d.data.map(x=>x?.id).filter(x=>typeof x==="string" && x.length<=180))].slice(0,250);
+  by("agent-models").replaceChildren(...ids.map(id=>new Option(id,id)));
+  status(ids.length ? "模型列表请求成功，读取 "+ids.length+" 个模型。可前往客户端接入选择模型。" : "模型列表为空；检查上游权限，或按文档手填模型 ID。");
+}
+for (const id of ["agent-fetch-models","provider-test"]) by(id).addEventListener("click",() => void run(by(id),fetchProviderModels));
+let openRouterFlow = "";
+let openRouterEpoch = 0;
+function resetOpenRouterCode() {
+  openRouterEpoch++;
+  openRouterFlow = "";
+  by("openrouter-link").hidden = true;
+  by("openrouter-link").removeAttribute("href");
+  by("openrouter-code-section").hidden = true;
+  by("openrouter-code").value = "";
+}
+by("openrouter-start").addEventListener("click",()=>void run(by("openrouter-start"),async()=>{
+  resetOpenRouterCode();
+  const epoch = openRouterEpoch;
+  const d = await api("/openrouter-authorization",json({action:"start"}));
+  if (epoch !== openRouterEpoch || providerSelect.value !== "openrouter") return;
+  const link = new URL(d.url);
+  if (link.origin !== "https://openrouter.ai" || link.pathname !== "/auth" || !d.id) throw new Error("授权链接无效。");
+  openRouterFlow = d.id;
+  by("openrouter-link").href = link.href;
+  by("openrouter-link").hidden = false;
+  by("openrouter-code-section").hidden = false;
+  status("打开 OpenRouter 授权页，再把页面显示的一次性授权码填回这里。");
 }));
+by("openrouter-complete").addEventListener("click",()=>void run(by("openrouter-complete"),async()=>{
+  const code = by("openrouter-code").value.trim();
+  if (!openRouterFlow || !code || providerSelect.value !== "openrouter") throw new Error(codes.invalid_provider_authorization);
+  const id = openRouterFlow;
+  resetOpenRouterCode();
+  await api("/openrouter-authorization",json({action:"exchange",id,code}));
+  await refreshOfficialConnections();
+  status("OpenRouter 已授权。可读取模型测试，或前往客户端接入。");
+}));
+by("openrouter-code").addEventListener("keydown",e=>{
+  if(e.key === "Enter"){e.preventDefault();by("openrouter-complete").click();}
+});
 by("agent-reveal").addEventListener("click", () => void run(by("agent-reveal"), async () => {
   if (!by("agent-client-secret-label").hidden) { hideAgentKey(); return; }
   const epoch = revealEpoch;
@@ -473,11 +512,18 @@ function showCustomProtocol() {
   by("custom-responses-label").hidden = !openai;
   if (!openai) by("custom-responses").checked = false;
 }
-function openCustomForm(provider) {
+function openCustomForm(provider, preset = null) {
   customForm.reset();
   if (by("provider-dialog").open) closeProviderDialog();
   by("custom-provider-heading").textContent = provider ? "编辑自定义供应商" : "自定义供应商";
   by("custom-id").readOnly = Boolean(provider);
+  by("custom-preset-note").textContent = preset?.note || "";
+  by("custom-preset-note").hidden = !preset;
+  by("custom-base").placeholder = preset?.hint || "https://api.example.com/v1";
+  if (preset) {
+    by("custom-id").value = preset.id;
+    by("custom-name").value = preset.name;
+  }
   if (provider) {
     by("custom-id").value = provider.id.slice("custom-".length);
     by("custom-name").value = provider.nameRaw;
@@ -487,7 +533,7 @@ function openCustomForm(provider) {
   }
   showCustomProtocol();
   showCatalogDialog("custom-dialog");
-  by("custom-name").focus();
+  by(preset ? "custom-base" : "custom-name").focus();
 }
 by("custom-add").addEventListener("click", () => openCustomForm(null));
 by("custom-edit").addEventListener("click", () => {const p = pickedProvider(); if (p?.custom) openCustomForm(p);});
@@ -519,12 +565,16 @@ by("custom-delete").addEventListener("click", () => {
     status("已删除该自定义供应商。");
   });
 });
-const relayIDs = new Set("openrouter vercel gmicloud nebius synthetic aiand opencode-go opencode-zen kilo commandcode together fireworks fireworks-nexus siliconflow siliconflow-global nvidia modelscope pipellm 302ai cherryin".split(" "));
+const relayIDs = new Set("openrouter vercel gmicloud nebius synthetic aiand opencode-go opencode-zen kilo commandcode together fireworks fireworks-nexus siliconflow siliconflow-global aihubmix nvidia modelscope pipellm 302ai cherryin".split(" "));
+let catalogReferences = [];
+let selectedReference = null;
 const catalogGroups = [
+  ["identity", "账号授权与插件", "当前只有 OpenRouter 提供内置官方授权，订阅登录未接入"],
   ["custom", "自定义", "你添加的 API 服务"],
   ["official", "供应商", "模型厂商的 API"],
   ["relay", "中转", "一个 API，可访问多个模型"],
   ["local", "本机", "在这台电脑运行的服务"],
+  ["remote", "远程网关", "连接受信任的 HTTPS 服务"],
   ["templates", "网关模板", "用于配置工作台的主服务或视频服务"]
 ];
 const catalogMarks = {
@@ -535,17 +585,22 @@ const catalogMarks = {
 function renderProviderCatalog() {
   const root = by("provider-catalog");
   const query = by("catalog-search").value.trim().toLowerCase();
+  const filter = by("catalog-filter").value;
   const list = officialConnections.map(p => ({
     ...p, group:p.custom ? "custom" : p.optionalKey ? "local" : relayIDs.has(p.id) ? "relay" : "official",
     open:() => openProviderDialog(p.id),
-    state:p.connected ? "已配置" : ""
+    mode:"key", state:p.connected ? "已配置" : p.id === "openrouter" ? "Key / 授权" : p.optionalKey ? "本机" : "API Key"
   }));
-  list.push({id:"muse",name:"Muse AI · muse2api",base:"http://127.0.0.1:18610/v1",group:"local",open:() => {
+  for (const ref of catalogReferences) {
+    if (ref.mode === "endpoint" && officialConnections.some(p => p.id === "custom-"+ref.id)) continue;
+    list.push({...ref, base:ref.hint || "", state:ref.mode === "endpoint" ? "需地址" : "未接入", open:() => openReference(ref)});
+  }
+  list.push({id:"muse",mode:"key",state:"本机",name:"Muse AI · muse2api",base:"http://127.0.0.1:18610/v1",group:"local",open:() => {
     window.addEventListener("hashchange", () => by("muse-connect").elements.musekey.focus(), {once:true});
     location.hash = "connections";
   }});
-  for (const p of templateProviders) list.push({...p,group:"templates",open:() => useServiceTemplate(p),state:p.service==="video"?"视频":"主服务"});
-  const visible = list.filter(p => [p.name,p.id,p.base].some(v => v?.toLowerCase().includes(query)));
+  for (const p of templateProviders) list.push({...p,mode:"key",group:"templates",open:() => useServiceTemplate(p),state:p.service==="video"?"视频":"主服务"});
+  const visible = list.filter(p => (!filter || p.mode === filter) && [p.name,p.id,p.base].some(v => v?.toLowerCase().includes(query)));
   const groups = [];
   for (const [id,label,note] of catalogGroups) {
     const entries = visible.filter(p => p.group === id);
@@ -590,8 +645,35 @@ function renderProviderCatalog() {
   }
   root.replaceChildren(...groups);
   const message = by("catalog-state");
-  message.textContent = !visible.length ? "没找到供应商。试试其他关键词，或点击「自定义供应商」。" : query ? "找到 "+visible.length+" 项" : "";
+  message.textContent = !visible.length ? "没找到供应商。试试其他关键词，或点击「自定义供应商」。" : query || filter ? "找到 "+visible.length+" 项" : "";
   message.hidden = !message.textContent;
+}
+function openReference(ref) {
+  selectedReference = ref;
+  by("reference-title").textContent = ref.name;
+  by("reference-note").textContent = ref.note;
+  const docs = by("reference-docs");
+  docs.hidden = !ref.docs?.startsWith("https://");
+  if (docs.hidden) docs.removeAttribute("href"); else docs.href = ref.docs;
+  by("reference-add").hidden = ref.mode !== "endpoint";
+  by("reference-dialog").showModal();
+}
+by("reference-add").addEventListener("click",()=>{
+  const ref = selectedReference;
+  if (ref?.mode !== "endpoint") return;
+  by("reference-dialog").close();
+  const existing = officialConnections.find(p => p.id === "custom-"+ref.id);
+  if (existing) openProviderDialog(existing.id);
+  else openCustomForm(null,ref);
+});
+async function refreshProviderReferences() {
+  try {
+    catalogReferences = await api("/provider-reference");
+    renderProviderCatalog();
+  } catch {
+    by("catalog-state").hidden = false;
+    by("catalog-state").textContent = "部分目录未能读取。可点右上角刷新。";
+  }
 }
 function showCatalogDialog(id) {
   const dlg = by(id);
@@ -611,6 +693,7 @@ function restoreProviderForm() {
   by("provider-form-home").append(providerForm);
   for (const id of ["agent-provider-key","agent-backup-key"]) by(id).value = "";
   by("agent-backup-auth").checked = false;
+  resetOpenRouterCode();
 }
 function closeProviderDialog() {
   by("provider-dialog").close();
@@ -622,8 +705,9 @@ for (const close of document.querySelectorAll(".dialog-close")) close.addEventLi
 for (const button of document.querySelectorAll(".import-open")) button.addEventListener("click",() => showCatalogDialog("import-dialog"));
 by("import-dialog").addEventListener("close",() => by("provider-import").reset());
 by("catalog-search").addEventListener("input",renderProviderCatalog);
+by("catalog-filter").addEventListener("change",renderProviderCatalog);
 by("catalog-refresh").addEventListener("click",() => void run(by("catalog-refresh"),async () => {
-  await Promise.all([refreshOfficialConnections(),loadProviders()]);
+  await Promise.all([refreshOfficialConnections(),loadProviders(),refreshProviderReferences()]);
 }));
 function refreshOfficialConnections() {
   return api("/client-connections").then(showOfficialConnections).catch(() => {
@@ -726,27 +810,6 @@ async function loadUsage() {
 }
 by("usage-refresh").addEventListener("click", () => void run(by("usage-refresh"),loadUsage));
 setInterval(() => {if (!document.hidden && location.hash==="#usage") void loadUsage();},5000);
-by("preset-reference").addEventListener("toggle", async e => {
-  if (!e.currentTarget.open || e.currentTarget.dataset.loaded) return;
-  const details=e.currentTarget;
-  const table=by("preset-reference-rows");
-  try {
-    const list=await api("/provider-reference");
-    table.replaceChildren();
-    for (const p of list) {
-      const row=table.insertRow();
-      const title=row.insertCell();
-      if (p.docs?.startsWith("https://")) {
-        const a=document.createElement("a");a.href=p.docs;a.rel="noreferrer";a.target="_blank";a.textContent=p.name;title.append(a);
-      } else title.textContent=p.name;
-      row.insertCell().textContent=p.note;
-    }
-    details.dataset.loaded="true";
-  } catch (e) {
-    table.replaceChildren();
-    const cell=table.insertRow().insertCell();cell.colSpan=2;cell.textContent=e.message;
-  }
-});
 let modelCatalog = null;
 const kindLabels = {chat:"对话", image:"图片", video:"视频"};
 const aliasForm = by("alias-form");

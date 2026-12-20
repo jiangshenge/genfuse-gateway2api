@@ -111,7 +111,7 @@ func TestUsagePanelAuthAndCatalog(t *testing.T) {
 		}
 		ids[p.ID] = true
 	}
-	if len(ids) != 63 || !ids["meta"] || !ids["ollama"] || !ids["openrouter"] {
+	if len(ids) != 66 || !ids["meta"] || !ids["ollama"] || !ids["openrouter"] {
 		t.Fatal(len(ids), ids)
 	}
 	a := newAgentConnections("fake-client-key")

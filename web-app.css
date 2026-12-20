@@ -65,3 +65,14 @@ body[data-view=providers] main{padding-top:19px;max-width:1560px}
 @media(max-width:870px){:root{--nav-w:168px}.catalog-search input{width:155px}}
 @media(max-width:720px){.provider-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.catalog-tools{justify-content:flex-start}.catalog-search input{width:118px}}
 @media(max-width:610px){body[data-view=providers] .topbar{flex-wrap:wrap;gap:4px 7px}.catalog-tools{flex:1 1 100%;margin-left:0}.catalog-search{flex:1 1 140px}.catalog-search input{width:100%}.catalog-action{padding-inline:4px}}
+
+.catalog-summary{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 17px;padding:8px}
+.catalog-summary .muted{font-size:12px}
+.catalog-filter{display:flex;align-items:center;gap:8px;margin:0;white-space:nowrap}
+.catalog-filter select{margin:0;min-width:113px}
+.oauth-panel{margin-top:15px;border-top:1px solid var(--line);padding-top:10px}
+.oauth-panel h3{font-size:13px;margin:0 0 4px}
+.oauth-panel .actions{align-items:center}
+#openrouter-code-section{margin-top:10px}
+#reference-docs{align-self:center}
+@media(max-width:610px){.catalog-summary{flex-wrap:wrap}}
