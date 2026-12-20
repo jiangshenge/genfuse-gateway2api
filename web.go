@@ -207,11 +207,16 @@ func webHandlerWithProfiles(host string, initial config, customPath string) (htt
 			agents.settings(w, r)
 			return
 		}
-		if r.URL.Path == "/panel/client-models" && r.Method == http.MethodGet {
+		if (r.URL.Path == "/panel/client-models" && r.Method == http.MethodGet) ||
+			(r.URL.Path == "/panel/client-chat" && r.Method == http.MethodPost) {
+			path := "/v1/models"
+			if r.URL.Path == "/panel/client-chat" {
+				path = "/v1/chat/completions"
+			}
 			id := r.URL.Query().Get("id")
 			req := r.Clone(r.Context())
 			req.URL.RawQuery = ""
-			req.URL.Path = "/providers/" + id + "/v1/models"
+			req.URL.Path = "/providers/" + id + path
 			req.Header.Set("Authorization", "Bearer "+clientKey)
 			req.Header.Del("X-Api-Key")
 			agents.forward(w, req)

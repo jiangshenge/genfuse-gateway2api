@@ -2,6 +2,8 @@
 const by = id => document.getElementById(id);
 const token = document.querySelector('meta[name="genfuse-panel"]').content;
 let history = [];
+let chatTarget = "";
+let chatEpoch = 0;
 let outputURLs = [];
 const status = (t, error = false) => {
   const target = document.querySelector("dialog[open] .dialog-status") || by("message");
@@ -124,14 +126,23 @@ const resultId = (mode = by("mode").value) => "result-" + (mode === "i2v" ? "vid
 const modelByMode = {};
 let previous = "";
 let preferredChat = "";
+let queuedChat = null;
 let preferredModel = null;
 let aliasRows = [];
 function modelOptions() {
   const mode = by("mode").value;
   const kind = mode === "i2v" ? "video" : mode;
-  const ids = kind === "video" ? [] : (modelCatalog || []);
-  const options = [...new Set([...aliasRows.filter(x => x.kind === kind).map(x => x.alias), ...ids])];
+  const id = mode === "chat" ? by("chat-provider").value : "";
+  const ids = id ? (providerModels.get(id)?.items || []).map(m => m.id) : kind === "video" ? [] : (modelCatalog || []);
+  const options = [...new Set([...(id ? [] : aliasRows.filter(x => x.kind === kind).map(x => x.alias)), ...ids])];
   by("model-ids").replaceChildren(...options.map(id => new Option(id, id)));
+  const chatModels = id ? (providerModels.get(id)?.items || []) : [];
+  const choice = by("chat-model-choice");
+  choice.replaceChildren(new Option("选择模型…", ""), ...chatModels.map(m=>new Option(m.name || m.id,m.id)));
+  by("chat-model-choice-label").hidden = !chatModels.length;
+  choice.value = chatModels.some(m=>m.id===by("model").value) ? by("model").value : "";
+  by("chat-provider-label").hidden = by("chat-provider-note").hidden = mode !== "chat";
+  by("list").textContent = id ? "读取此供应商模型" : "读取主服务模型";
   by("list").hidden = !["chat","image"].includes(mode);
   by("clear").hidden = mode !== "chat";
   by("ref-label").hidden = mode !== "i2v";
@@ -166,9 +177,18 @@ function page() {
       const museModel = mode === "chat" && musePrimary ? "muse-spark" : mode === "image" && musePrimary ? "muse-image" :
         (mode === "video" || mode === "i2v") && museVideo ? "muse-video" : "";
       by("model").value = (route === "chat" && preferredChat) || modelByMode[mode] || museModel;
-      if (route === "chat") preferredChat = "";
+      if (route === "chat" && preferredChat) {
+        by("chat-provider").value = "";
+        preferredChat = "";
+      }
+    }
+    if (route === "chat" && queuedChat) {
+      by("chat-provider").value = queuedChat.id;
+      by("model").value = queuedChat.model;
+      queuedChat = null;
     }
     if (preferredModel?.kind === route) {
+      if (route === "chat") by("chat-provider").value = "";
       by("model").value = preferredModel.alias;
       preferredModel = null;
     }
@@ -178,6 +198,7 @@ function page() {
   if (route !== "agents") hideAgentKey();
   if (["providers","agents"].includes(route) && previous !== route) refreshOfficialConnections();
   if (route === "providers" && previous !== route) void refreshProviderReferences();
+  if (route === "chat" && previous !== route && !officialConnections.length) void refreshOfficialConnections();
   if (route === "usage" && previous !== "usage") void loadUsage();
   if (route === "lan" && previous !== "lan") void refreshLan();
   if (route !== "lan" && previous === "lan") forgetLanKey();
@@ -217,7 +238,13 @@ for (const b of document.querySelectorAll(".close-config")) b.addEventListener("
   document.querySelector('[data-config="' + service + '"]').focus();
 });
 by("mode").addEventListener("change", () => { modelOptions(); });
-by("clear").addEventListener("click", () => { history = []; resetOutput(); status("对话已清空。"); });
+function resetChatHistory() {
+  chatEpoch++;
+  chatTarget = "";
+  history = [];
+  resetOutput("result-chat");
+}
+by("clear").addEventListener("click", () => { resetChatHistory(); status("对话已清空。"); });
 for (const form of document.querySelectorAll("form.config")) {
   form.elements.base.addEventListener("input", () => { delete form.dataset.provider; });
   const preset = form.querySelector(".preset");
@@ -327,6 +354,98 @@ const providerSelect = by("agent-provider");
 const providerForm = by("agent-provider-form");
 const agentSecret = by("agent-client-secret");
 const pickedProvider = () => officialConnections.find(x => x.id === providerSelect.value);
+const providerModels = new Map();
+const providerPicks = new Map();
+const modelPattern = /^[A-Za-z0-9][A-Za-z0-9_.:/@+-]{0,179}$/;
+function renderModelChoices() {
+  const p = pickedProvider(), id = p?.id;
+  const state = providerModels.get(id);
+  const items = state?.items || [];
+  const q = by("provider-model-filter").value.trim().toLowerCase();
+  const matches = items.filter(x => (x.id + " " + x.name).toLowerCase().includes(q));
+  const select = by("provider-model-choices");
+  const model = providerPicks.get(id) || "";
+  select.replaceChildren(new Option(q && !matches.length ? "没有匹配项" : "选择上游返回的模型…", ""),
+    ...matches.map(m => new Option(m.name && m.name !== m.id ? m.name + " · " + m.id : m.id, m.id)));
+  select.value = matches.some(m => m.id === model) ? model : "";
+  by("provider-model-picker").hidden = !p?.connected;
+  by("provider-model-filter-label").hidden = by("provider-model-choices-label").hidden = !items.length;
+  by("provider-model-state").textContent = state?.label || "尚未读取模型。可点「刷新模型」或手动填写模型 ID。";
+  by("provider-model-id").value = model;
+  by("provider-use-client").disabled = !p?.connected || !modelPattern.test(model);
+  by("provider-use-chat").disabled = by("provider-use-client").disabled || p?.protocol !== "openai";
+  by("provider-use-chat").title = p?.protocol === "anthropic" ? "原生 Anthropic 供应商请使用支持 Messages 的客户端" : "";
+}
+function updateModelViews(id) {
+  if (providerSelect.value === id) {
+    by("agent-model").value = providerPicks.get(id) || "";
+    by("agent-models").replaceChildren(...(providerModels.get(id)?.items || []).map(m => new Option(m.name || m.id, m.id)));
+    renderModelChoices();
+    agentSnippet();
+  }
+  if (by("mode").value === "chat" && by("chat-provider").value === id) modelOptions();
+}
+function rememberModel(id, model) {
+  if (id) providerPicks.set(id, model);
+  updateModelViews(id);
+}
+function refreshChatProviders(data) {
+  const select = by("chat-provider"), before = select.value;
+  select.replaceChildren(new Option("主服务", ""), ...data.filter(p=>p.connected && p.protocol==="openai").map(p=>new Option(p.name,p.id)));
+  select.value = data.some(p=>p.id===before && p.connected && p.protocol==="openai") ? before : "";
+  if (before && select.value !== before) {
+    resetChatHistory();
+    if (by("mode").value === "chat") by("model").value = "";
+  }
+  if (by("mode").value === "chat") modelOptions();
+}
+function chooseChatProvider(id, model) {
+  const select = by("chat-provider");
+  if (!Array.from(select.options).some(o=>o.value===id)) return;
+  if (select.value !== id || by("model").value !== model) resetChatHistory();
+  select.value = id;
+  modelByMode.chat = model;
+  if (by("mode").value === "chat") by("model").value = model;
+  // The studio restores modelByMode on navigation; override that restoration explicitly.
+  if (location.hash !== "#chat") {
+    queuedChat = {id, model};
+    location.hash = "chat";
+  } else modelOptions();
+}
+by("chat-provider").addEventListener("change", () => {
+  const id = by("chat-provider").value;
+  chooseChatProvider(id, providerPicks.get(id) || "");
+  resetChatHistory();
+  if (id && !providerModels.has(id)) void fetchProviderModels(id);
+});
+by("chat-model-choice").addEventListener("change", e=>{
+  if (e.target.value) {
+    chooseChatProvider(by("chat-provider").value,e.target.value);
+    rememberModel(by("chat-provider").value,e.target.value);
+  }
+});
+by("model").addEventListener("input",()=>{
+  const chooser = by("chat-model-choice");
+  chooser.value = Array.from(chooser.options).some(o=>o.value===by("model").value) ? by("model").value : "";
+});
+by("provider-model-filter").addEventListener("input", renderModelChoices);
+by("provider-model-choices").addEventListener("change", e => {
+  if (e.target.value) rememberModel(providerSelect.value, e.target.value);
+});
+by("provider-model-id").addEventListener("input", e => rememberModel(providerSelect.value, e.target.value));
+by("provider-model-id").addEventListener("keydown", e => { if (e.key === "Enter") e.preventDefault(); });
+by("provider-model-filter").addEventListener("keydown", e => { if (e.key === "Enter") e.preventDefault(); });
+by("provider-use-client").addEventListener("click", () => {
+  if (by("provider-dialog").open) closeProviderDialog();
+  location.hash = "agents";
+  by("agent-model").focus();
+});
+by("provider-use-chat").addEventListener("click", () => {
+  const id = providerSelect.value, model = providerPicks.get(id);
+  if (!modelPattern.test(model || "")) return;
+  if (by("provider-dialog").open) closeProviderDialog();
+  chooseChatProvider(id, model);
+});
 let revealEpoch = 0;
 function hideAgentKey() {
   revealEpoch++;
@@ -394,11 +513,20 @@ function renderAgentProvider() {
   by("openrouter-oauth").hidden = current.id !== "openrouter";
   by("agent-disconnect").disabled = !current.connected;
   by("agent-pool-status").textContent = current.backup ? "已配置备用 · 本次运行尝试切换 " + current.switches + " 次" : "未配置备用账号。";
+  renderModelChoices();
   agentSnippet();
 }
 function showOfficialConnections(data) {
   const before = providerSelect.value;
+  for (const p of officialConnections) {
+    const next = data.find(x=>x.id===p.id);
+    if (!next || !next.connected || next.base !== p.base || next.protocol !== p.protocol) {
+      providerModels.delete(p.id);
+      if (!next || next.base !== p.base || next.protocol !== p.protocol) providerPicks.delete(p.id);
+    }
+  }
   officialConnections = data;
+  refreshChatProviders(data);
   const groups = [false,true].map(custom => {
     const group = document.createElement("optgroup");
     group.label = custom ? "我的自定义供应商" : "内置供应商";
@@ -408,6 +536,7 @@ function showOfficialConnections(data) {
   providerSelect.replaceChildren(...groups.filter(g=>g.children.length));
   if (data.some(x => x.id === before)) providerSelect.value = before;
   renderAgentProvider();
+  updateModelViews(providerSelect.value);
   renderProviderCatalog();
 }
 async function agentUpdate(values) {
@@ -419,12 +548,13 @@ providerSelect.addEventListener("change", () => {
   by("agent-provider-key").value = "";
   by("agent-backup-key").value = "";
   by("agent-backup-auth").checked = false;
-  by("agent-model").value = "";
-  by("agent-models").replaceChildren();
+  by("provider-model-filter").value = "";
   renderAgentProvider();
+  updateModelViews(providerSelect.value);
+  if (pickedProvider()?.connected && !providerModels.has(providerSelect.value)) void fetchProviderModels();
 });
 by("agent-client").addEventListener("change",agentSnippet);
-by("agent-model").addEventListener("input",agentSnippet);
+by("agent-model").addEventListener("input",e=>rememberModel(providerSelect.value,e.target.value));
 providerForm.addEventListener("submit", e => {
   e.preventDefault();
   void run(e.submitter || providerForm.querySelector("button"), async () => {
@@ -438,28 +568,50 @@ providerForm.addEventListener("submit", e => {
       by("agent-backup-key").value = "";
       by("agent-backup-auth").checked = false;
     }
-    if (providerSelect.value === id) by("agent-models").replaceChildren();
-    status("已保存该服务商的密钥。可以读取模型检查连接。");
+    providerModels.delete(id);
+    if (by("chat-provider").value === id) resetChatHistory();
+    status("已保存密钥，正在读取模型…");
+    await fetchProviderModels(id);
   });
 });
 by("agent-disconnect").addEventListener("click", async e => {
   try {
     const id = providerSelect.value;
     await agentUpdate({id,disconnect:true});
-    if (providerSelect.value === id) by("agent-models").replaceChildren();
+    providerModels.delete(id);
+    updateModelViews(id);
     status("已断开该服务商。其他服务商不受影响。");
   } catch (err) { status(err.message,true); }
 });
-async function fetchProviderModels() {
-  const id = providerSelect.value;
-  const d = await api("/client-models?id="+encodeURIComponent(id));
-  if (providerSelect.value !== id) return;
-  if (!Array.isArray(d.data)) throw new Error("上游没有标准模型列表；可按官方说明手填模型 ID。");
-  const ids = [...new Set(d.data.map(x=>x?.id).filter(x=>typeof x==="string" && x.length<=180))].slice(0,250);
-  by("agent-models").replaceChildren(...ids.map(id=>new Option(id,id)));
-  status(ids.length ? "模型列表请求成功，读取 "+ids.length+" 个模型。可前往客户端接入选择模型。" : "模型列表为空；检查上游权限，或按文档手填模型 ID。");
+async function fetchProviderModels(id = providerSelect.value, report = false) {
+  if (!officialConnections.some(p=>p.id===id && p.connected)) return;
+  const state = {items:providerModels.get(id)?.items || [], label:"正在读取上游模型…"};
+  providerModels.set(id,state);
+  updateModelViews(id);
+  try {
+    const d = await api("/client-models?id="+encodeURIComponent(id), {signal:AbortSignal.timeout(20000)});
+    if (providerModels.get(id) !== state) return;
+    const items = new Map();
+    if (Array.isArray(d.data)) for (const x of d.data) {
+      if (typeof x?.id !== "string" || !modelPattern.test(x.id) || items.has(x.id)) continue;
+      const name = typeof (x.display_name || x.name) === "string" ? (x.display_name || x.name).slice(0,120) : "";
+      items.set(x.id,{id:x.id,name});
+    }
+    state.items = [...items.values()];
+    // A provider may offer only a page of models, or require a non-standard model list.
+    state.label = state.items.length ? "上游返回 " + items.size + " 个模型，可搜索或选择。" +
+      (d.has_more === true ? " 上游返回的是部分列表，其他模型可手填。" : "") :
+      "上游没有返回可选模型。请按供应商文档手填模型 ID。";
+  } catch (err) {
+    if (providerModels.get(id) !== state) return;
+    state.label = (err.name === "TimeoutError" ? "读取模型超时" : err.message) +
+      (state.items.length ? "；下方显示上次读取的模型。" : "；可刷新重试或手填模型 ID。");
+  }
+  updateModelViews(id);
+  if ((report || providerSelect.value === id) &&
+      (providerSelect.value === id || by("chat-provider").value === id)) status(state.label);
 }
-for (const id of ["agent-fetch-models","provider-test"]) by(id).addEventListener("click",() => void run(by(id),fetchProviderModels));
+for (const id of ["agent-fetch-models","provider-test"]) by(id).addEventListener("click",() => void run(by(id),()=>fetchProviderModels()));
 let openRouterFlow = "";
 let openRouterEpoch = 0;
 function resetOpenRouterCode() {
@@ -490,7 +642,10 @@ by("openrouter-complete").addEventListener("click",()=>void run(by("openrouter-c
   resetOpenRouterCode();
   await api("/openrouter-authorization",json({action:"exchange",id,code}));
   await refreshOfficialConnections();
-  status("OpenRouter 已授权。可读取模型测试，或前往客户端接入。");
+  providerModels.delete("openrouter");
+  if (by("chat-provider").value === "openrouter") resetChatHistory();
+  status("OpenRouter 已授权，正在读取模型…");
+  await fetchProviderModels("openrouter");
 }));
 by("openrouter-code").addEventListener("keydown",e=>{
   if(e.key === "Enter"){e.preventDefault();by("openrouter-complete").click();}
@@ -551,7 +706,7 @@ customForm.addEventListener("submit", e => {
     by("custom-dialog").close();
     if (location.hash === "#providers") openProviderDialog(providerSelect.value);
     else by("agent-provider-key").focus();
-    status(pickedProvider()?.connected ? "已更新供应商。" : "已保存供应商。输入 API Key 后点击「保存此服务商」。");
+    status(pickedProvider()?.connected ? "已更新供应商。" : "已保存供应商。输入 API Key 后点击「保存并读取模型」。");
   });
 });
 by("custom-delete").addEventListener("click", () => {
@@ -900,7 +1055,10 @@ async function fetchModels(autoFill) {
   status(ids.length ? "已读取 " + ids.length + " 个模型。" : "没有读到模型列表，请手动填写模型 ID。");
 }
 by("model-search").addEventListener("input", () => modelRows(modelCatalog));
-by("list").addEventListener("click", () => void run(by("list"), () => fetchModels(true)));
+by("list").addEventListener("click", () => void run(by("list"), () => {
+  const id = by("mode").value === "chat" ? by("chat-provider").value : "";
+  return id ? fetchProviderModels(id,true) : fetchModels(true);
+}));
 by("refresh-models").addEventListener("click", () => void run(by("refresh-models"), () => fetchModels(false)));
 const localFileDataURL = file => new Promise((resolve, reject) => {
   const reader = new FileReader();
@@ -919,8 +1077,15 @@ by("generate").addEventListener("submit", e => {
     if (!model || !prompt) throw new Error("请填写模型和提示词。");
     status(mode === "chat" ? "等待回复…" : "正在提交…");
     if (mode === "chat") {
+      const provider = by("chat-provider").value;
+      const route = provider ? "/client-chat?id=" + encodeURIComponent(provider) : "/v1/chat/completions";
+      const nextTarget = JSON.stringify([provider,model]);
+      if (chatTarget !== nextTarget) resetChatHistory();
+      chatTarget = nextTarget;
+      const epoch = chatEpoch;
       const messages = [...history, {role:"user", content:prompt}];
-      const d = await api("/v1/chat/completions", json({model,messages,stream:false}));
+      const d = await api(route, json({model,messages,stream:false}));
+      if (epoch !== chatEpoch) return;
       const msg = d.choices?.[0]?.message?.content;
       if (typeof msg !== "string") throw new Error("对话接口未返回文本内容。");
       history = [...messages, {role:"assistant", content:msg}].slice(-40);

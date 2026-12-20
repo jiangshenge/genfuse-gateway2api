@@ -22,7 +22,7 @@ MIT 许可的独立本地网关，可与 Agent2API 搭配使用。**不内置 Mu
 
 视频可透传 JSON 或 multipart/form-data；按授权上游文档填写字段。两种视频使用同一个 POST 入口，无需换地址。主上游可配置为你自己的 Agent2API 实例（只配置有权使用的上游），视频直接发送到提供兼容视频 API 的授权服务。上游地址需包含 API 的路径前缀（如 /v1）；优先 HTTPS，本地只接受回环 IP 的 HTTP。网关默认且仅允许监听回环 IP。请勿把它直接暴露到公网。
 
-## 连接本机 Muse（v0.4.0-preview.12）
+## 连接本机 Muse（v0.4.0-preview.13）
 
 1. 按 [muse2api 的部署说明](https://github.com/czg86389-hub/muse2api#-极速部署)，在与 GenFuse 同一台机器上运行你有权使用的实例，让它仅监听本机回环。先在自己的 muse2api 管理页确认账号可用；不要向 GenFuse 填 Muse 网页密码或浏览器凭据。
 2. 打开 GenFuse 的「服务连接 → 本机 Muse 连接」，填写 `MUSE2API_KEY`，点「同时保存到主服务和视频服务」。两项会一起切到 `http://127.0.0.1:18610/v1`，现有局域网分享会停止。密钥不写入磁盘；重启后需重新配置。不要将密钥或管理页分享给客户端。
@@ -38,9 +38,11 @@ MIT 许可的独立本地网关，可与 Agent2API 搭配使用。**不内置 Mu
 
 **OpenRouter 可授权或填 Key：** 点击 OpenRouter →「生成授权链接」→ 打开官方授权页。确认账号、额度和有效期，将页面显示的一次性授权码填回 GenFuse。成功后将替换 OpenRouter 主备密钥，停止正在运行的局域网分享。密钥仅保存在内存；取消本机连接不会在 OpenRouter 吊销它，需在 OpenRouter 控制台撤销。不会读取网页登录凭据或使用 ChatGPT、Claude、Copilot 等订阅额度。
 
-## 快速安装（v0.4.0-preview.12）
+在供应商页填写 Key 后点击「保存并读取模型」，或完成 OpenRouter 授权。上游返回的模型可按名称或 ID 搜索、更换，也可以手填未列出的 ID。「在对话中使用」会在工作台切换到该 OpenAI 兼容供应商和模型；更换供应商或模型不会发出旧对话记录。图片与视频仍使用原有服务配置。「生成客户端配置」只更新下方提示，不会直接修改 Codex 等客户端。列出的模型不一定支持对话或 Responses。
 
-从 [本版本的发布页](https://github.com/jiangshenge/genfuse-gateway2api/releases/tag/v0.4.0-preview.12) 下载 [Windows x64 ZIP](https://github.com/jiangshenge/genfuse-gateway2api/releases/download/v0.4.0-preview.12/GenFuse-v0.4.0-preview.12-Windows-x64.zip) 或 [Ubuntu x64 TAR.GZ](https://github.com/jiangshenge/genfuse-gateway2api/releases/download/v0.4.0-preview.12/GenFuse-v0.4.0-preview.12-Ubuntu-x64.tar.gz)。两种安装包都有同一套中文网页界面。
+## 快速安装（v0.4.0-preview.13）
+
+从 [本版本的发布页](https://github.com/jiangshenge/genfuse-gateway2api/releases/tag/v0.4.0-preview.13) 下载 [Windows x64 ZIP](https://github.com/jiangshenge/genfuse-gateway2api/releases/download/v0.4.0-preview.13/GenFuse-v0.4.0-preview.13-Windows-x64.zip) 或 [Ubuntu x64 TAR.GZ](https://github.com/jiangshenge/genfuse-gateway2api/releases/download/v0.4.0-preview.13/GenFuse-v0.4.0-preview.13-Ubuntu-x64.tar.gz)。两种安装包都有同一套中文网页界面。
 
 ### Windows x64
 

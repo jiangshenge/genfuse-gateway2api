@@ -4,7 +4,7 @@
 
 GenFuse Gateway is a self-hosted API gateway for Windows and Ubuntu. It gives you one web console for configuring model providers, generating client configuration, and tracking request counts and reported token usage. The gateway keeps upstream API keys on the machine that runs it.
 
-This guide covers **v0.4.0-preview.12**. The [preview release](https://github.com/jiangshenge/genfuse-gateway2api/releases/tag/v0.4.0-preview.12) and the [preview source branch](https://github.com/jiangshenge/genfuse-gateway2api/tree/genfuse-provider-preview) are separate from the stable release.
+This guide covers **v0.4.0-preview.13**. The [preview release](https://github.com/jiangshenge/genfuse-gateway2api/releases/tag/v0.4.0-preview.13) and the [preview source branch](https://github.com/jiangshenge/genfuse-gateway2api/tree/genfuse-provider-preview) are separate from the stable release.
 
 ## Quick start
 
@@ -36,7 +36,11 @@ ssh -N -L 127.0.0.1:8787:127.0.0.1:8787 username@server-address
 
 Leave the SSH session open and visit `http://127.0.0.1:8787/` on your computer. Do not expose the management port to the public internet.
 
-## Connect a local Muse service (v0.4.0-preview.12)
+### Discover and switch models
+
+On Providers, enter the API key and select Save and load models. Completing OpenRouter authorization also loads its catalog. Search by name or ID, choose a model, or enter an ID if the upstream list is unavailable or incomplete. Use in Chat opens the web studio with that OpenAI-compatible provider and model; previous messages are not sent to a different provider or model. Images and videos continue to use their existing service settings. Generate client configuration only changes the displayed snippet, not the client's files. A listed model does not necessarily support chat or Responses.
+
+## Connect a local Muse service (v0.4.0-preview.13)
 
 1. Follow the [muse2api deployment guide](https://github.com/czg86389-hub/muse2api#-极速部署) to run an instance you are authorized to use on the same machine. Bind it to loopback only and verify your account in its own admin panel.
 2. In GenFuse, go to **Service Connections → Local Muse Connection** (`服务连接 → 本机 Muse 连接`). Enter the instance's `MUSE2API_KEY`, not your Muse password, and save. This replaces both active upstream connections with `http://127.0.0.1:18610/v1` and stops active LAN sharing. The key stays in memory. Do not share it with clients.

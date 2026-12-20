@@ -123,7 +123,15 @@
      <p class="muted" id="agent-pool-note">只在连接未建立、请求未发出时尝试备用账号。限流、额度用完和视频任务不会切换。重新保存时不填备用 Key，将关闭备用。</p>
      <p id="agent-pool-status" class="muted" aria-live="polite"></p>
      <p class="muted"><code id="agent-upstream"></code> <a id="agent-provider-docs" rel="noreferrer" target="_blank">官方文档</a> <span id="agent-provider-status"></span></p>
-     <div class="actions"><button type="submit">保存此服务商</button><button type="button" class="secondary" id="provider-test" disabled>读取模型测试</button><button type="button" class="secondary" id="agent-disconnect">断开此服务商</button><button type="button" class="secondary" id="custom-edit" hidden>编辑自定义供应商</button><button type="button" class="secondary" id="custom-delete" hidden>删除自定义供应商</button></div>
+     <div class="actions"><button type="submit">保存并读取模型</button><button type="button" class="secondary" id="provider-test" disabled>刷新模型</button><button type="button" class="secondary" id="agent-disconnect">断开此服务商</button><button type="button" class="secondary" id="custom-edit" hidden>编辑自定义供应商</button><button type="button" class="secondary" id="custom-delete" hidden>删除自定义供应商</button></div>
+     <section class="oauth-panel" id="provider-model-picker" hidden>
+      <h3>上游模型</h3>
+      <p id="provider-model-state" class="muted" role="status"></p>
+      <label id="provider-model-filter-label" hidden>搜索模型<input id="provider-model-filter" type="search" autocomplete="off" maxlength="180" placeholder="按名称或模型 ID 搜索"></label>
+      <label id="provider-model-choices-label" hidden>选择模型<select id="provider-model-choices"></select></label>
+      <label>模型 ID（也可手动填写）<input id="provider-model-id" maxlength="180" autocomplete="off" placeholder="例如 deepseek-chat"></label>
+      <div class="actions"><button type="button" class="secondary" id="provider-use-chat">在对话中使用</button><button type="button" class="secondary" id="provider-use-client">生成客户端配置</button></div>
+     </section>
      <section id="openrouter-oauth" class="oauth-panel" hidden>
       <h3>OpenRouter 官方授权</h3>
       <p class="muted">不必手动创建 API Key。授权前可在 OpenRouter 选择额度和有效期；成功后将替换现有 OpenRouter 主备密钥并停止局域网分享。密钥只保存在本次网关运行的内存。</p>
@@ -212,6 +220,9 @@
      <div class="toolbar"><h2>请求参数</h2><a id="jump-jobs" href="#jobs" hidden>查看视频任务 ›</a></div>
      <form id="generate" class="pad">
       <label id="mode-label" hidden>生成类型<select id="mode"><option value="chat">对话</option><option value="image">文生图</option><option value="video">文生视频</option><option value="i2v">图生视频</option></select></label>
+      <label id="chat-provider-label" hidden>对话供应商<select id="chat-provider"><option value="">主服务</option></select></label>
+      <label id="chat-model-choice-label" hidden>切换模型<select id="chat-model-choice"></select></label>
+      <p id="chat-provider-note" class="muted" hidden>切换供应商或模型会开始新对话，不会把旧对话发送给新模型。</p>
       <label>模型 ID<input id="model" required placeholder="例如 deepseek-chat" list="model-ids"><datalist id="model-ids"></datalist></label>
       <button type="button" id="list" class="secondary">读取主服务模型</button>
       <label id="ref-label" hidden>参考图<input type="file" id="ref-file" accept="image/png,image/jpeg,image/webp"></label>

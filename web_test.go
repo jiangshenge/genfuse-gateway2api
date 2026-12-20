@@ -173,3 +173,58 @@ func TestLocalWebWorkflow(t *testing.T) {
 		}
 	}
 }
+
+func TestProviderPanelChatUsesSelectedUpstream(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	calls := 0
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if r.Method != http.MethodPost || r.URL.Path != "/v1/chat/completions" || r.Header.Get("Authorization") != "Bearer only-upstream-secret" || r.Header.Get("X-GenFuse-Panel") != "" {
+			t.Error("incorrect chat routing or authentication")
+		}
+		var req struct{ Model string }
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Model != "vendor/model-b" {
+			t.Errorf("wrong model: %q", req.Model)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"choices":[{"message":{"content":"selected model reply"}}]}`)
+	}))
+	defer up.Close()
+	const host = "127.0.0.1:8787"
+	h, err := webHandler(host, config{key: "internal_panel_chat_key_123"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := func(method, path, token, body string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, path, strings.NewReader(body))
+		r.Host = host
+		r.Header.Set("X-GenFuse-Panel", token)
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	page := request("GET", "/", "", "")
+	m := regexp.MustCompile(`name="genfuse-panel" content="([a-f0-9]{64})"`).FindStringSubmatch(page.Body.String())
+	if len(m) != 2 {
+		t.Fatal("missing panel token")
+	}
+	const target = "/panel/client-chat?id=custom-mock"
+	const body = `{"model":"vendor/model-b","messages":[{"role":"user","content":"hello"}]}`
+	if w := request("POST", target, "", body); w.Code != 403 {
+		t.Fatalf("unauthenticated chat: %d", w.Code)
+	}
+	base := up.URL + "/v1"
+	if w := request("POST", "/panel/custom-client-providers", m[1], `{"action":"add","id":"mock","name":"Mock","base":"`+base+`","protocol":"openai"}`); w.Code != 200 {
+		t.Fatalf("register mock: %d %s", w.Code, w.Body.String())
+	}
+	if w := request("POST", "/panel/client-connections", m[1], `{"id":"custom-mock","base":"`+base+`","protocol":"openai","key":"only-upstream-secret"}`); w.Code != 200 {
+		t.Fatalf("connect mock: %d %s", w.Code, w.Body.String())
+	}
+	if w := request("POST", target+"%2Fv1%2Fchat%2Fcompletions", m[1], body); w.Code != 404 {
+		t.Fatalf("invalid id unexpectedly forwarded: %d", w.Code)
+	}
+	if w := request("POST", target, m[1], body); w.Code != 200 || !strings.Contains(w.Body.String(), "selected model reply") || calls != 1 {
+		t.Fatalf("chat: %d %s (%d calls)", w.Code, w.Body.String(), calls)
+	}
+}
